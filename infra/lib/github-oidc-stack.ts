@@ -35,16 +35,24 @@ export class GithubOidcStack extends Stack {
 
     const role = new Role(this, "DeployRole", {
       roleName: "okinawa-chara-github-deploy",
-      description: `GitHub Actions (${props.githubRepo} の ${props.deployBranches.join("/")}) からの CDK デプロイ用`,
+      // IAM ロールの説明文は ASCII（英数字・記号）のみ。日本語を入れるとデプロイ時に AWS から拒否される
+      description: `CDK deploy role for GitHub Actions (${props.githubRepo}: ${props.deployBranches.join(", ")})`,
       maxSessionDuration: Duration.hours(1),
       assumedBy: new WebIdentityPrincipal(provider.oidcProviderArn, {
         StringEquals: { "token.actions.githubusercontent.com:aud": "sts.amazonaws.com" },
         // ここで「どのリポジトリの、どのブランチから」なら使えるかを絞る（配列のどれかに一致すれば OK）
         // 注意: ワークフローに `environment:` を足すと sub は `repo:…:environment:<名前>` に変わります
+        // sub の形式は2種類ある（どちらが届くかは GitHub 側の設定やリポジトリによる）
+        //   旧: repo:owner/repo:ref:refs/heads/main
+        //   新: repo:owner@123/repo@456:ref:refs/heads/main （@数字 はユーザーとリポジトリの ID）
         StringLike: {
-          "token.actions.githubusercontent.com:sub": props.deployBranches.map(
-            (branch) => `repo:${props.githubRepo}:ref:refs/heads/${branch}`,
-          ),
+          "token.actions.githubusercontent.com:sub": props.deployBranches.flatMap((branch) => {
+            const [owner, repo] = props.githubRepo.split("/");
+            return [
+              `repo:${owner}/${repo}:ref:refs/heads/${branch}`,
+              `repo:${owner}@*/${repo}@*:ref:refs/heads/${branch}`,
+            ];
+          }),
         },
       }),
     });
