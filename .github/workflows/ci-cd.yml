@@ -34,8 +34,9 @@ jobs:
       - run: npm run build
 
   deploy:
-    # ブランチ名からデプロイ先を決める（main → 本番、develop → 検証）
-    name: AWS にデプロイ（${{ github.ref_name == 'main' && '本番' || '検証' }}）
+    # ジョブ名に ${{ }} を書くと、スキップ時に式がそのまま表示されるので固定にする
+    # （本番か検証かは、下の「CDK deploy」ステップ名に出る）
+    name: AWS にデプロイ
     needs: check
     # AWS_ROLE_ARN（リポジトリの Variables）を登録するまではデプロイをスキップする
     if: >-
@@ -49,6 +50,7 @@ jobs:
       id-token: write # OIDC トークンを発行するのに必要
       contents: read
     env:
+      # ブランチ名からデプロイ先を決める（main → 本番、develop → 検証）
       # infra/package.json のスクリプト名（deploy = 本番、deploy:stg = 検証）
       DEPLOY_SCRIPT: ${{ github.ref_name == 'main' && 'deploy' || 'deploy:stg' }}
     steps:
@@ -66,5 +68,5 @@ jobs:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION || 'ap-northeast-1' }}
 
-      - name: CDK deploy
+      - name: CDK deploy（${{ github.ref_name == 'main' && '本番' || '検証' }}）
         run: npm run "$DEPLOY_SCRIPT" --workspace infra -- --require-approval never
