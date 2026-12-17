@@ -35,7 +35,8 @@ export class GithubOidcStack extends Stack {
 
     const role = new Role(this, "DeployRole", {
       roleName: "okinawa-chara-github-deploy",
-      description: `GitHub Actions (${props.githubRepo} の ${props.deployBranches.join("/")}) からの CDK デプロイ用`,
+      // IAM ロールの説明文は ASCII（英数字・記号）のみ。日本語を入れるとデプロイ時に AWS から拒否される
+      description: `CDK deploy role for GitHub Actions (${props.githubRepo}: ${props.deployBranches.join(", ")})`,
       maxSessionDuration: Duration.hours(1),
       assumedBy: new WebIdentityPrincipal(provider.oidcProviderArn, {
         StringEquals: { "token.actions.githubusercontent.com:aud": "sts.amazonaws.com" },
