@@ -1,0 +1,30 @@
+{
+  "name": "okinawa-chara",
+  "private": true,
+  "description": "沖縄の架空キャラクター投稿サイト（TypeScript × AWS 学習用）",
+  "type": "module",
+  "workspaces": [
+    "shared",
+    "api",
+    "web",
+    "infra"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "concurrently -n api,web -c cyan,magenta \"npm:dev:api\" \"npm:dev:web\"",
+    "dev:api": "npm run dev --workspace api",
+    "dev:web": "npm run dev --workspace web",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "build": "npm run build --workspace web",
+    "deploy": "npm run build && npm run deploy --workspace infra"
+  },
+  "devDependencies": {
+    "concurrently": "^10.1.0",
+    "tsx": "^4.23.16",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

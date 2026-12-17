@@ -1,0 +1,23 @@
+{
+  "name": "@chara/infra",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "synth": "cdk synth",
+    "diff": "cdk diff OkinawaCharaStack",
+    "deploy": "cdk deploy OkinawaCharaStack",
+    "deploy:oidc": "cdk deploy GithubOidcStack",
+    "destroy": "cdk destroy OkinawaCharaStack"
+  },
+  "dependencies": {
+    "aws-cdk-lib": "^2.279.0",
+    "constructs": "^10.8.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "aws-cdk": "^2.1151.0",
+    "esbuild": "^0.28.2"
+  }
+}

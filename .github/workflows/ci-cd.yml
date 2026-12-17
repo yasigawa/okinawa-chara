@@ -1,0 +1,60 @@
+# CI/CD: プルリクエストでは「チェック」だけ、main に push されたら「チェック → AWS にデプロイ」
+name: CI/CD
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch: # GitHub の画面から手動でも実行できる
+
+# 同じブランチで連続 push されたら、古い実行は止める（デプロイは途中で止めない）
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    name: 型チェック・テスト・ビルド
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+  deploy:
+    name: AWS にデプロイ
+    needs: check
+    # AWS_ROLE_ARN（リポジトリの Variables）を登録するまではデプロイをスキップする
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.AWS_ROLE_ARN != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # 注意: ここに `environment:` を足すと OIDC の sub が変わり、AWS 側の信頼ポリシーも直す必要があります
+    permissions:
+      id-token: write # OIDC トークンを発行するのに必要
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+
+      # アクセスキーを使わず、OIDC で一時的な AWS の権限をもらう
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'ap-northeast-1' }}
+
+      - name: CDK deploy
+        run: npm run deploy --workspace infra -- --require-approval never

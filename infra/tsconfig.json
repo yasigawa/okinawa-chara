@@ -1,0 +1,9 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["node"],
+    // CDK の型定義はこの厳しい設定を想定していないので、infra だけオフにする
+    "exactOptionalPropertyTypes": false
+  },
+  "include": ["bin", "lib"]
+}

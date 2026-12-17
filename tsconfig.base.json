@@ -1,0 +1,23 @@
+{
+  // 全パッケージ共通の TypeScript 設定。各パッケージの tsconfig.json が "extends" で読み込みます。
+  "compilerOptions": {
+    "target": "ES2023",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["ES2023"],
+
+    // ---- 型チェックを厳しくする設定（学習ではここが一番大事） ----
+    "strict": true,                       // null チェックなど主要な厳格モードを全部オン
+    "noUncheckedIndexedAccess": true,     // arr[0] の型を「T | undefined」にする
+    "exactOptionalPropertyTypes": true,   // 省略可能プロパティに undefined を明示的に入れるのを禁止
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+
+    "verbatimModuleSyntax": true,         // 型だけの import は `import type` と書かせる
+    "isolatedModules": true,
+    "allowImportingTsExtensions": true,   // import "./types.ts" のように拡張子付きで書けるようにする
+    "skipLibCheck": true,
+    "noEmit": true,                       // 変換（ビルド）は Vite / esbuild に任せ、tsc は型チェック専用
+    "resolveJsonModule": true
+  }
+}
