@@ -9,7 +9,7 @@ export interface ListOptions {
 /**
  * データの保存先の「約束ごと（インターフェース）」。
  * 本番は DynamoDB 版、ローカル開発とテストはメモリ版を使います。
- * API 本体（app.ts）はこのインターフェースしか知らないので、保存先を差し替えても動きます。
+ * API 本体（app.ts）はこのインターフェースしか知らないので、保存先を差し替えても動きます。。
  */
 export interface Repository {
   createCharacter(character: Character): Promise<void>;
