@@ -5,7 +5,7 @@
   },
   "context": {
     "region": "ap-northeast-1",
-    "githubRepo": "YOUR_GITHUB_NAME/okinawa-chara",
+    "githubRepo": "yasigawa/okinawa-chara",
     "@aws-cdk/aws-lambda-nodejs:useLatestRuntimeVersion": true,
     "@aws-cdk/aws-s3:createDefaultLoggingPolicy": true,
     "@aws-cdk/aws-cloudfront:defaultSecurityPolicyTLSv1.2_2021": true

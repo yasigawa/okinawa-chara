@@ -7,9 +7,12 @@
     "typecheck": "tsc -p tsconfig.json",
     "synth": "cdk synth",
     "diff": "cdk diff OkinawaCharaStack",
+    "diff:stg": "cdk diff OkinawaCharaStack-stg",
     "deploy": "cdk deploy OkinawaCharaStack",
+    "deploy:stg": "cdk deploy OkinawaCharaStack-stg",
     "deploy:oidc": "cdk deploy GithubOidcStack",
-    "destroy": "cdk destroy OkinawaCharaStack"
+    "destroy": "cdk destroy OkinawaCharaStack",
+    "destroy:stg": "cdk destroy OkinawaCharaStack-stg"
   },
   "dependencies": {
     "aws-cdk-lib": "^2.279.0",

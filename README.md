@@ -1,4 +1,4 @@
-# ちゅらキャラ図鑑 🌺
+# ちゅらキャラ図鑑 
 
 沖縄の**架空キャラクター**を投稿して、タグで探して、いいね・コメントできるサイトです。
 TypeScript と AWS を学ぶための教材として、画面・API・インフラ・CI/CD をすべて TypeScript で書いています。
@@ -36,7 +36,8 @@ npm install          # 最初に1回
 npm run dev          # ローカルで起動（AWS 不要）→ http://localhost:5173
 npm run typecheck    # 型チェック
 npm test             # テスト
-npm run deploy       # ビルドして AWS にデプロイ（AWS の準備が必要）
+npm run deploy       # ビルドして本番環境にデプロイ（AWS の準備が必要）
+npm run deploy:stg   # ビルドして検証環境にデプロイ
 ```
 
 手順の詳細は [docs/GUIDE.md](docs/GUIDE.md) を見てください。

@@ -33,9 +33,15 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
  *
  * 入口を CloudFront 1つにまとめると、画面と API が同じドメインになり CORS 設定が要りません。
  */
+export interface SiteStackProps extends StackProps {
+  /** どの環境か。画面や API の説明に入れて、コンソールで見分けやすくします */
+  stage: "stg" | "prod";
+}
+
 export class SiteStack extends Stack {
-  constructor(scope: Construct, id: string, props?: StackProps) {
+  constructor(scope: Construct, id: string, props: SiteStackProps) {
     super(scope, id, props);
+    const label = props.stage === "prod" ? "" : `【${props.stage}】`;
 
     // 学習用なので、スタックを消したらデータも消える設定（本番では RETAIN にします）
     const removalPolicy = RemovalPolicy.DESTROY;
@@ -125,7 +131,7 @@ export class SiteStack extends Stack {
 
     // ================= API Gateway（HTTP API） =================
     const httpApi = new HttpApi(this, "Api", {
-      description: "ちゅらキャラ図鑑 API",
+      description: `ちゅらキャラ図鑑 API${label}`,
       defaultIntegration: new HttpLambdaIntegration("ApiIntegration", apiFunction),
     });
     // 「エスケープハッチ」: L2 で設定できない項目は、元の CloudFormation リソース（L1）を直接いじる。
@@ -140,7 +146,7 @@ export class SiteStack extends Stack {
     }
 
     const distribution = new Distribution(this, "Site", {
-      comment: "ちゅらキャラ図鑑",
+      comment: `ちゅらキャラ図鑑${label}`,
       defaultRootObject: "index.html",
       priceClass: PriceClass.PRICE_CLASS_200, // 日本を含む地域。全世界より少し安い
       defaultBehavior: {

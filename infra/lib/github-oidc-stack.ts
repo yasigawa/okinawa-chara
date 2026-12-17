@@ -5,6 +5,8 @@ import type { Construct } from "constructs";
 export interface GithubOidcStackProps extends StackProps {
   /** "ユーザー名/リポジトリ名" */
   githubRepo: string;
+  /** デプロイを許可するブランチ（例: ["main", "develop"]） */
+  deployBranches: string[];
 }
 
 /**
@@ -12,7 +14,9 @@ export interface GithubOidcStackProps extends StackProps {
  *
  * 昔は「アクセスキー」を GitHub の Secrets に保存していましたが、漏れると危険です。
  * OIDC では GitHub が発行する一時的な「身分証（トークン）」を AWS が確認し、
- * 指定したリポジトリの main ブランチからの実行だけにロールを貸し出します。キーの保存は不要です。
+ * 指定したリポジトリの、指定したブランチ（main・develop）からの実行だけにロールを貸し出します。
+ * キーの保存は不要です。feature/* やプルリクエストからの実行には貸し出さないので、
+ * レビュー前のコードが AWS に触れることはありません。
  */
 export class GithubOidcStack extends Stack {
   constructor(scope: Construct, id: string, props: GithubOidcStackProps) {
@@ -31,12 +35,17 @@ export class GithubOidcStack extends Stack {
 
     const role = new Role(this, "DeployRole", {
       roleName: "okinawa-chara-github-deploy",
-      description: `GitHub Actions (${props.githubRepo} の main) からの CDK デプロイ用`,
+      description: `GitHub Actions (${props.githubRepo} の ${props.deployBranches.join("/")}) からの CDK デプロイ用`,
       maxSessionDuration: Duration.hours(1),
       assumedBy: new WebIdentityPrincipal(provider.oidcProviderArn, {
         StringEquals: { "token.actions.githubusercontent.com:aud": "sts.amazonaws.com" },
-        // ここで「どのリポジトリの、どのブランチから」なら使えるかを絞る
-        StringLike: { "token.actions.githubusercontent.com:sub": `repo:${props.githubRepo}:ref:refs/heads/main` },
+        // ここで「どのリポジトリの、どのブランチから」なら使えるかを絞る（配列のどれかに一致すれば OK）
+        // 注意: ワークフローに `environment:` を足すと sub は `repo:…:environment:<名前>` に変わります
+        StringLike: {
+          "token.actions.githubusercontent.com:sub": props.deployBranches.map(
+            (branch) => `repo:${props.githubRepo}:ref:refs/heads/${branch}`,
+          ),
+        },
       }),
     });
 

@@ -183,7 +183,18 @@ OkinawaCharaStack.SiteUrl = https://dxxxxxxxxxxxx.cloudfront.net
 
 ## 5. GitHub Actions から自動デプロイ（CD）
 
-main に push するたびに自動でデプロイされるようにします。アクセスキーは使わず、**OIDC** という仕組みで「このリポジトリの main ブランチからの実行だけ」に AWS の権限を貸します。
+push するたびに自動でデプロイされるようにします。環境は2つあります。
+
+| ブランチ | デプロイ先 | スタック名 |
+|---|---|---|
+| `develop` | 検証環境 | `OkinawaCharaStack-stg` |
+| `main` | 本番環境 | `OkinawaCharaStack` |
+| それ以外・プルリクエスト | デプロイしない（チェックだけ） | — |
+
+アクセスキーは使わず、**OIDC** という仕組みで「このリポジトリの main・develop ブランチからの実行だけ」に AWS の権限を貸します。
+
+> 検証と本番は CloudFront・S3・DynamoDB がすべて別物です（URL もデータも別）。そのぶん AWS の料金も約2倍になります。
+> 検証環境を使わない期間は `npm run destroy:stg --workspace infra` で消しておけます（develop に push すればまた作られます）。
 
 ### 5-1. リポジトリ名を設定
 
@@ -229,11 +240,16 @@ Actions タブで `型チェック・テスト・ビルド` → `AWS にデプ�
 ### おすすめの開発の流れ
 
 ```bash
-git switch -c feature/xxx      # ブランチを切る
+git switch develop
+git switch -c feature/xxx      # develop からブランチを切る
 # ...変更...
-git push -u origin feature/xxx # GitHub でプルリクエストを作る → CI だけ動く
-# CI が緑ならマージ → main への push で自動デプロイ
+git push -u origin feature/xxx # GitHub で develop 向けのプルリクエストを作る → CI だけ動く
+# CI が緑なら develop にマージ → 検証環境に自動デプロイ → 検証環境の URL で動作確認
+# 問題なければ develop → main のプルリクエストを作ってマージ → 本番環境に自動デプロイ
 ```
+
+> develop ブランチは最初に1回だけ作ります: `git switch -c develop` → `git push -u origin develop`
+> GitHub の Settings → General → Default branch を `develop` にしておくと、プルリクエストの向き先を毎回選ばずに済みます。
 
 ---
 
@@ -310,7 +326,7 @@ npx --workspace infra cdk destroy GithubOidcStack
 | `web/dist がありません` | 先に `npm run build`（`npm run deploy` なら自動） |
 | `cdk deploy` で `This stack uses assets... bootstrap` | ステップ4-1 の bootstrap をしていない／リージョン違い |
 | CDK で認証エラー | `aws login` し直す。`aws sts get-caller-identity` で確認 |
-| Actions で `Not authorized to perform sts:AssumeRoleWithWebIdentity` | `cdk.json` の `githubRepo` の綴り、main ブランチからの実行か、`AWS_ROLE_ARN` を確認 |
+| Actions で `Not authorized to perform sts:AssumeRoleWithWebIdentity` | `cdk.json` の `githubRepo` の綴り、main・develop ブランチからの実行か、`AWS_ROLE_ARN` を確認。develop 追加前に GithubOidcStack を作った場合は `npm run deploy:oidc --workspace infra` をやり直す |
 | サイトが古いまま | CloudFront のキャッシュ。ブラウザで強制再読み込み（数分で反映） |
 | API が 500 エラー | CloudWatch Logs の `ApiFunction` のログを見る |
 | 画像アップロード失敗 | 2MB 以下の PNG/JPEG/WebP か確認 |
