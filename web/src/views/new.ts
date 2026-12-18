@@ -3,6 +3,7 @@ import {
   IMAGE_CONTENT_TYPES,
   LIMITS,
   MAX_IMAGE_BYTES,
+  MAX_IMAGE_MB,
   isImageContentType,
   parseTags,
   validateNewCharacter,
@@ -56,7 +57,7 @@ export function renderNew(root: HTMLElement): void {
     const file = image.files?.[0];
     const fileErrors: string[] = [];
     if (file && !isImageContentType(file.type)) fileErrors.push("画像は PNG / JPEG / WebP にしてください");
-    if (file && file.size > MAX_IMAGE_BYTES) fileErrors.push("画像は 2MB 以下にしてください");
+    if (file && file.size > MAX_IMAGE_BYTES) fileErrors.push(`画像は ${MAX_IMAGE_MB}MB 以下にしてください`);
 
     if (!checked.ok || fileErrors.length > 0) {
       const errors = [...(checked.ok ? [] : checked.errors), ...fileErrors];
@@ -92,7 +93,7 @@ export function renderNew(root: HTMLElement): void {
       field("紹介文 *", description, `${LIMITS.description}文字まで`),
       field("タグ", tags, `${LIMITS.tags}個まで。タグで検索できるようになります`),
       tagPreview,
-      field("画像", image, "PNG / JPEG / WebP、2MB まで"),
+      field("画像", image, `PNG / JPEG / WebP、${MAX_IMAGE_MB}MB まで`),
       preview,
       status,
       submit,

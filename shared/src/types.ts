@@ -66,7 +66,9 @@ export interface LikeResult {
 
 export const IMAGE_CONTENT_TYPES = ["image/png", "image/jpeg", "image/webp"] as const;
 export type ImageContentType = (typeof IMAGE_CONTENT_TYPES)[number];
-export const MAX_IMAGE_BYTES = 2 * 1024 * 1024; // 2MB
+/** 画像の上限（MB）。画面の表示・ブラウザのチェック・S3 の署名付き POST はすべてここから決まる */
+export const MAX_IMAGE_MB = 4;
+export const MAX_IMAGE_BYTES = MAX_IMAGE_MB * 1024 * 1024;
 
 export interface UploadRequest {
   contentType: ImageContentType;
