@@ -329,4 +329,4 @@ npx --workspace infra cdk destroy GithubOidcStack
 | Actions で `Not authorized to perform sts:AssumeRoleWithWebIdentity` | `cdk.json` の `githubRepo` の綴り、main・develop ブランチからの実行か、`AWS_ROLE_ARN` を確認。develop 追加前に GithubOidcStack を作った場合は `npm run deploy:oidc --workspace infra` をやり直す。実際に届いた値は CloudTrail の `AssumeRoleWithWebIdentity` イベントの userName（`repo:…:ref:…`）で確認できる |
 | サイトが古いまま | CloudFront のキャッシュ。ブラウザで強制再読み込み（数分で反映） |
 | API が 500 エラー | CloudWatch Logs の `ApiFunction` のログを見る |
-| 画像アップロード失敗 | 2MB 以下の PNG/JPEG/WebP か確認 |
+| 画像アップロード失敗 | 4MB 以下の PNG/JPEG/WebP か確認（上限は `shared/src/types.ts` の `MAX_IMAGE_MB`） |
