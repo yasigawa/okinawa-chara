@@ -10,6 +10,7 @@ import type {
   Page,
   UploadTicket,
 } from "@chara/shared";
+import { MAX_IMAGE_MB } from "@chara/shared";
 
 /** API がエラーを返したときに投げる例外。画面でメッセージを表示するのに使います。 */
 export class ApiFailure extends Error {
@@ -89,7 +90,7 @@ export const api = {
     for (const [k, v] of Object.entries(ticket.fields)) form.append(k, v);
     form.append("file", file); // S3 の決まりで、ファイルは最後に追加する
     const res = await fetch(ticket.url, { method: "POST", body: form });
-    if (!res.ok) throw new ApiFailure(res.status, "画像のアップロードに失敗しました（2MB 以下の PNG/JPEG/WebP にしてください）");
+    if (!res.ok) throw new ApiFailure(res.status, `画像のアップロードに失敗しました（${MAX_IMAGE_MB}MB 以下の PNG/JPEG/WebP にしてください）`);
     return ticket.imageKey;
   },
 };
