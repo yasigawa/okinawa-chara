@@ -5,12 +5,15 @@ import type {
   Comment,
   ImageContentType,
   LikeResult,
+  LoginInput,
+  LoginResult,
   NewCharacterInput,
   NewCommentInput,
   Page,
   UploadTicket,
 } from "@chara/shared";
 import { MAX_IMAGE_MB } from "@chara/shared";
+import { getToken } from "./session.ts";
 
 /** API がエラーを返したときに投げる例外。画面でメッセージを表示するのに使います。 */
 export class ApiFailure extends Error {
@@ -43,13 +46,22 @@ const clientId = getClientId();
  * 同じ origin の /api を呼ぶので、CORS の設定は不要です（CloudFront が振り分けます）。
  */
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const token = getToken();
   const init: RequestInit = {
     method,
-    headers: { "content-type": "application/json", "x-client-id": clientId },
+    headers: {
+      "content-type": "application/json",
+      "x-client-id": clientId,
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+    },
   };
   if (body !== undefined) init.body = JSON.stringify(body);
   const res = await fetch(path, init);
   const data: unknown = await res.json().catch(() => undefined);
+  if (res.status === 401 && token) {
+    // ここで自動でログアウトすると、書きかけの内容が画面ごと消えてしまうので、案内だけ出す
+    throw new ApiFailure(401, "ログインの期限が切れました。ログアウトして、もう一度ログインしてください。");
+  }
   if (!res.ok) {
     const err = (data ?? {}) as Partial<ApiError>;
     throw new ApiFailure(res.status, err.message ?? `エラー (${res.status})`, err.details ?? []);
@@ -66,11 +78,15 @@ function query(params: Record<string, string | undefined>): string {
 
 export const api = {
   listCharacters: (tag?: string, cursor?: string) =>
-    request<Page<Character>>("GET", `/api/characters${query({ tag, cursor })}`),
+    request<Page<CharacterDetail>>("GET", `/api/characters${query({ tag, cursor })}`),
 
   getCharacter: (id: string) => request<CharacterDetail>("GET", `/api/characters/${id}`),
 
   createCharacter: (input: NewCharacterInput) => request<Character>("POST", "/api/characters", input),
+  updateCharacter: (id: string, input: NewCharacterInput) => request<Character>("PUT", `/api/characters/${id}`, input),
+  deleteCharacter: (id: string) => request<unknown>("DELETE", `/api/characters/${id}`),
+
+  login: (input: LoginInput) => request<LoginResult>("POST", "/api/login", input),
 
   like: (id: string) => request<LikeResult>("POST", `/api/characters/${id}/likes`),
   unlike: (id: string) => request<LikeResult>("DELETE", `/api/characters/${id}/likes`),
@@ -80,6 +96,8 @@ export const api = {
 
   addComment: (id: string, input: NewCommentInput) =>
     request<Comment>("POST", `/api/characters/${id}/comments`, input),
+  deleteComment: (id: string, commentId: string) =>
+    request<unknown>("DELETE", `/api/characters/${id}/comments/${commentId}`),
 
   /** 画像をアップロードして imageKey を返す（1. 署名をもらう → 2. S3 に直接送る） */
   async uploadImage(file: File): Promise<string> {

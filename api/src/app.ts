@@ -1,13 +1,16 @@
 import {
   isImageContentType,
   normalizeTag,
+  validateLogin,
   validateNewCharacter,
   validateNewComment,
   type ApiError,
   type Character,
   type CharacterDetail,
   type Comment,
+  type Page,
 } from "@chara/shared";
+import type { Auth } from "./auth.ts";
 import { EXTENSIONS, type ImageStore } from "./image-store.ts";
 import type { Repository } from "./repository.ts";
 
@@ -22,6 +25,8 @@ export interface ApiRequest {
   /** キーは小文字 */
   headers: Record<string, string | undefined>;
   body: string | undefined;
+  /** 管理者のトークンが確認できたか。確認は呼び出し側（lambda.ts / local-server.ts）の仕事 */
+  isAdmin: boolean;
 }
 
 export interface ApiResponse {
@@ -33,6 +38,7 @@ export interface ApiResponse {
 export interface Deps {
   repo: Repository;
   images: ImageStore;
+  auth: Auth;
   newId: () => string;
   now: () => Date;
 }
@@ -53,6 +59,8 @@ interface Route {
   method: string;
   pattern: RegExp;
   handler: Handler;
+  /** true なら管理者だけ。infra/lib/site-stack.ts の adminRoutes にも同じ経路を書く（忘れると誰も使えない） */
+  admin?: true;
 }
 
 const ID = "([0-9a-f-]{36})";
@@ -60,13 +68,17 @@ const PAGE_SIZE = 20;
 
 const routes: Route[] = [
   { method: "GET", pattern: /^\/api\/characters$/, handler: listCharacters },
-  { method: "POST", pattern: /^\/api\/characters$/, handler: createCharacter },
+  { method: "POST", pattern: /^\/api\/characters$/, handler: createCharacter, admin: true },
   { method: "GET", pattern: new RegExp(`^/api/characters/${ID}$`), handler: getCharacter },
+  { method: "PUT", pattern: new RegExp(`^/api/characters/${ID}$`), handler: updateCharacter, admin: true },
+  { method: "DELETE", pattern: new RegExp(`^/api/characters/${ID}$`), handler: deleteCharacter, admin: true },
   { method: "POST", pattern: new RegExp(`^/api/characters/${ID}/likes$`), handler: like },
   { method: "DELETE", pattern: new RegExp(`^/api/characters/${ID}/likes$`), handler: unlike },
   { method: "GET", pattern: new RegExp(`^/api/characters/${ID}/comments$`), handler: listComments },
   { method: "POST", pattern: new RegExp(`^/api/characters/${ID}/comments$`), handler: addComment },
-  { method: "POST", pattern: /^\/api\/uploads$/, handler: createUpload },
+  { method: "DELETE", pattern: new RegExp(`^/api/characters/${ID}/comments/${ID}$`), handler: deleteComment, admin: true },
+  { method: "POST", pattern: /^\/api\/uploads$/, handler: createUpload, admin: true },
+  { method: "POST", pattern: /^\/api\/login$/, handler: login },
 ];
 
 export async function handle(req: ApiRequest, deps: Deps): Promise<ApiResponse> {
@@ -74,6 +86,7 @@ export async function handle(req: ApiRequest, deps: Deps): Promise<ApiResponse> 
     for (const route of routes) {
       const match = route.pattern.exec(req.path);
       if (match && route.method === req.method.toUpperCase()) {
+        if (route.admin && !req.isAdmin) throw new HttpError(401, "管理者としてログインしてください");
         return await route.handler(req, match.slice(1), deps);
       }
     }
@@ -93,7 +106,9 @@ export async function handle(req: ApiRequest, deps: Deps): Promise<ApiResponse> 
 async function listCharacters(req: ApiRequest, _params: string[], { repo }: Deps): Promise<ApiResponse> {
   const tag = req.query.tag ? normalizeTag(req.query.tag) : "";
   const options = { limit: PAGE_SIZE, ...(tag ? { tag } : {}), ...(req.query.cursor ? { cursor: req.query.cursor } : {}) };
-  return { status: 200, body: await repo.listCharacters(options) };
+  const page = await repo.listCharacters(options);
+  const body: Page<CharacterDetail> = { ...page, items: await withLikedByMe(req, page.items, repo) };
+  return { status: 200, body };
 }
 
 async function createCharacter(req: ApiRequest, _params: string[], deps: Deps): Promise<ApiResponse> {
@@ -113,15 +128,48 @@ async function createCharacter(req: ApiRequest, _params: string[], deps: Deps): 
   return { status: 201, body: character };
 }
 
+async function updateCharacter(req: ApiRequest, [id]: string[], deps: Deps): Promise<ApiResponse> {
+  const result = validateNewCharacter(parseJson(req.body));
+  if (!result.ok) throw new HttpError(400, "入力内容を確認してください", result.errors);
+  const before = await deps.repo.getCharacter(id!);
+  if (!before) throw new HttpError(404, "キャラクターが見つかりません");
+
+  const { imageKey, ...rest } = result.value;
+  const { kana: _oldKana, ...kept } = before; // ふりがなは空にもできるので、前の値を引き継がない
+  const after: Character = { ...kept, ...rest, ...(imageKey ? { imageUrl: `/${imageKey}` } : {}) };
+  if (!(await deps.repo.updateCharacter(before, after))) {
+    throw new HttpError(409, "ほかの変更と重なりました。開き直して、もう一度試してください");
+  }
+  if (before.imageUrl !== after.imageUrl) await deleteImage(before, deps);
+  return { status: 200, body: after };
+}
+
+async function deleteCharacter(_req: ApiRequest, [id]: string[], deps: Deps): Promise<ApiResponse> {
+  const character = await deps.repo.getCharacter(id!);
+  if (!character) throw new HttpError(404, "キャラクターが見つかりません");
+  await deps.repo.deleteCharacter(character);
+  await deleteImage(character, deps);
+  return { status: 200, body: {} };
+}
+
+/** 使わなくなった画像を消す。失敗してもデータの変更は済んでいるので、記録だけ残して続ける */
+async function deleteImage({ imageUrl }: Character, { images }: Deps): Promise<void> {
+  if (!imageUrl) return;
+  await images.delete(imageUrl.slice(1)).catch((err: unknown) => console.error("画像を消せませんでした", imageUrl, err));
+}
+
 async function getCharacter(req: ApiRequest, [id]: string[], { repo }: Deps): Promise<ApiResponse> {
   const character = await repo.getCharacter(id!);
   if (!character) throw new HttpError(404, "キャラクターが見つかりません");
-  const clientId = getClientId(req, false);
-  const detail: CharacterDetail = {
-    ...character,
-    likedByMe: clientId ? await repo.hasLiked(character.id, clientId) : false,
-  };
+  const [detail] = await withLikedByMe(req, [character], repo);
   return { status: 200, body: detail };
+}
+
+/** 見ている人がいいね済みかどうかを足す。1件ずつではなくまとめて調べる */
+async function withLikedByMe(req: ApiRequest, characters: Character[], repo: Repository): Promise<CharacterDetail[]> {
+  const clientId = getClientId(req, false);
+  const liked = clientId ? await repo.likedIds(characters.map((c) => c.id), clientId) : new Set<string>();
+  return characters.map((c) => ({ ...c, likedByMe: liked.has(c.id) }));
 }
 
 async function like(req: ApiRequest, [id]: string[], { repo }: Deps): Promise<ApiResponse> {
@@ -154,6 +202,27 @@ async function addComment(req: ApiRequest, [id]: string[], deps: Deps): Promise<
   return { status: 201, body: comment };
 }
 
+async function deleteComment(_req: ApiRequest, [id, commentId]: string[], { repo }: Deps): Promise<ApiResponse> {
+  if (!(await repo.deleteComment(id!, commentId!))) throw new HttpError(404, "コメントが見つかりません");
+  return { status: 200, body: {} };
+}
+
+async function login(req: ApiRequest, _params: string[], { auth }: Deps): Promise<ApiResponse> {
+  const input = validateLogin(parseJson(req.body));
+  if (!input.ok) throw new HttpError(400, "入力内容を確認してください", input.errors);
+  const result = await auth.login(input.value);
+  switch (result.status) {
+    case "wrongCredentials":
+      throw new HttpError(401, "メールアドレスかパスワードが違います");
+    case "weakPassword":
+      throw new HttpError(400, "新しいパスワードは12文字以上で、英小文字と数字を入れてください");
+    case "tooManyRequests":
+      throw new HttpError(429, "試した回数が多すぎます。しばらく待ってください");
+    default:
+      return { status: 200, body: result };
+  }
+}
+
 async function createUpload(req: ApiRequest, _params: string[], deps: Deps): Promise<ApiResponse> {
   const body = parseJson(req.body);
   const contentType = typeof body === "object" && body !== null ? (body as { contentType?: unknown }).contentType : undefined;
@@ -178,7 +247,7 @@ function parseJson(body: string | undefined): unknown {
 /**
  * 「いいね」の重複防止に使うブラウザごとの ID（ログインの代わり）。
  * ブラウザの localStorage に保存した UUID を X-Client-Id ヘッダーで送ってもらいます。
- * ※ 本格的にやるなら Amazon Cognito でログインを付けます（docs/GUIDE.md の「次の一歩」参照）
+ * 管理者のログイン（auth.ts）とは別のもので、見る人のログインはありません。
  */
 function getClientId(req: ApiRequest, required: boolean): string | undefined {
   const id = req.headers["x-client-id"];

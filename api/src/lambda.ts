@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
-import type { APIGatewayProxyEventV2, APIGatewayProxyResultV2 } from "aws-lambda";
+import type { APIGatewayProxyEventV2, APIGatewayProxyEventV2WithJWTAuthorizer, APIGatewayProxyResultV2 } from "aws-lambda";
 import { handle, type Deps } from "./app.ts";
+import { CognitoAuth } from "./auth.ts";
 import { DynamoRepository } from "./dynamo-repository.ts";
 import { S3ImageStore } from "./image-store.ts";
 
@@ -20,13 +21,20 @@ const deps: Deps = {
     comments: env("COMMENTS_TABLE"),
   }),
   images: new S3ImageStore(env("IMAGES_BUCKET")),
+  auth: new CognitoAuth(env("USER_POOL_CLIENT_ID")),
   newId: randomUUID,
   now: () => new Date(),
 };
 
 /** API Gateway（HTTP API）から呼ばれる Lambda の入口 */
-export async function handler(event: APIGatewayProxyEventV2): Promise<APIGatewayProxyResultV2> {
+export async function handler(
+  event: APIGatewayProxyEventV2 | APIGatewayProxyEventV2WithJWTAuthorizer,
+): Promise<APIGatewayProxyResultV2> {
   const body = event.body && event.isBase64Encoded ? Buffer.from(event.body, "base64").toString("utf8") : event.body;
+
+  // トークンが本物なら、API Gateway がその中身（claims）を付けて渡してくる。
+  // 管理者用の経路（site-stack.ts の adminRoutes）以外では付かないので、必ず false になる
+  const isAdmin = "authorizer" in event.requestContext && Boolean(event.requestContext.authorizer?.jwt?.claims?.sub);
 
   const res = await handle(
     {
@@ -35,6 +43,7 @@ export async function handler(event: APIGatewayProxyEventV2): Promise<APIGateway
       query: event.queryStringParameters ?? {},
       headers: event.headers,
       body,
+      isAdmin,
     },
     deps,
   );

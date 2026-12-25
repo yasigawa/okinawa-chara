@@ -22,7 +22,7 @@ export interface Character {
   createdAt: string;
 }
 
-/** 詳細取得のときだけ付く情報 */
+/** 見ている人によって変わる情報を足したもの。一覧と詳細の取得で返す */
 export interface CharacterDetail extends Character {
   likedByMe: boolean;
 }
@@ -37,6 +37,18 @@ export interface NewCharacterInput {
   /** アップロード済み画像のキー（任意）。例: images/xxxx.png */
   imageKey?: string;
 }
+
+// ---------- 管理者ログイン ----------
+export interface LoginInput {
+  email: string;
+  password: string;
+  /** 仮パスワードで最初にログインするときだけ必要 */
+  newPassword?: string;
+}
+
+export type LoginResult =
+  | { status: "ok"; token: string; /** 有効な秒数 */ expiresIn: number }
+  | { status: "newPasswordRequired" };
 
 // ---------- コメント ----------
 export interface Comment {
