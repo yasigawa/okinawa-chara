@@ -20,7 +20,8 @@ export interface Repository {
   getCharacter(id: string): Promise<Character | undefined>;
   listCharacters(options: ListOptions): Promise<Page<Character>>;
 
-  hasLiked(characterId: string, clientId: string): Promise<boolean>;
+  /** characterIds のうち、この人がいいね済みのもの */
+  likedIds(characterIds: string[], clientId: string): Promise<Set<string>>;
   /** キャラが存在しなければ undefined */
   like(characterId: string, clientId: string): Promise<LikeResult | undefined>;
   unlike(characterId: string, clientId: string): Promise<LikeResult | undefined>;

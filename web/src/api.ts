@@ -78,7 +78,7 @@ function query(params: Record<string, string | undefined>): string {
 
 export const api = {
   listCharacters: (tag?: string, cursor?: string) =>
-    request<Page<Character>>("GET", `/api/characters${query({ tag, cursor })}`),
+    request<Page<CharacterDetail>>("GET", `/api/characters${query({ tag, cursor })}`),
 
   getCharacter: (id: string) => request<CharacterDetail>("GET", `/api/characters/${id}`),
 

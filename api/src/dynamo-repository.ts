@@ -187,20 +187,8 @@ export class DynamoRepository implements Repository {
   }
 
   private async batchGetCharacters(ids: string[]): Promise<Character[]> {
-    if (ids.length === 0) return [];
-    const found = new Map<string, Character>();
-    let keys: Record<string, unknown>[] = ids.map((id) => ({ id }));
-    // BatchGet は一部が「未処理」で返ることがあるので、なくなるまで繰り返す
-    for (let attempt = 0; keys.length > 0 && attempt < 5; attempt++) {
-      const res = await this.db.send(
-        new BatchGetCommand({ RequestItems: { [this.tables.characters]: { Keys: keys } } }),
-      );
-      for (const item of res.Responses?.[this.tables.characters] ?? []) {
-        const c = toCharacter(item);
-        found.set(c.id, c);
-      }
-      keys = res.UnprocessedKeys?.[this.tables.characters]?.Keys ?? [];
-    }
+    const items = await this.batchGet(this.tables.characters, ids.map((id) => ({ id })));
+    const found = new Map(items.map(toCharacter).map((c) => [c.id, c]));
     // BatchGet は順番を保証しないので、元の順に並べ直す
     return ids.flatMap((id) => {
       const c = found.get(id);
@@ -208,11 +196,22 @@ export class DynamoRepository implements Repository {
     });
   }
 
-  async hasLiked(characterId: string, clientId: string): Promise<boolean> {
-    const res = await this.db.send(
-      new GetCommand({ TableName: this.tables.likes, Key: { characterId, clientId } }),
-    );
-    return res.Item !== undefined;
+  /** 複数のキーをまとめて取得する（一度に100件まで） */
+  private async batchGet(table: string, allKeys: Record<string, unknown>[]): Promise<Record<string, unknown>[]> {
+    const items: Record<string, unknown>[] = [];
+    let keys = allKeys;
+    // BatchGet は一部が「未処理」で返ることがあるので、なくなるまで繰り返す
+    for (let attempt = 0; keys.length > 0 && attempt < 5; attempt++) {
+      const res = await this.db.send(new BatchGetCommand({ RequestItems: { [table]: { Keys: keys } } }));
+      items.push(...(res.Responses?.[table] ?? []));
+      keys = res.UnprocessedKeys?.[table]?.Keys ?? [];
+    }
+    return items;
+  }
+
+  async likedIds(characterIds: string[], clientId: string): Promise<Set<string>> {
+    const rows = await this.batchGet(this.tables.likes, characterIds.map((characterId) => ({ characterId, clientId })));
+    return new Set(rows.map((row) => String(row.characterId)));
   }
 
   async like(characterId: string, clientId: string): Promise<LikeResult | undefined> {

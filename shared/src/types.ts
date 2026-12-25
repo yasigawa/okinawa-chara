@@ -22,7 +22,7 @@ export interface Character {
   createdAt: string;
 }
 
-/** 詳細取得のときだけ付く情報 */
+/** 見ている人によって変わる情報を足したもの。一覧と詳細の取得で返す */
 export interface CharacterDetail extends Character {
   likedByMe: boolean;
 }

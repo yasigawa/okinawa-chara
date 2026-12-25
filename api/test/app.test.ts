@@ -82,6 +82,19 @@ describe("API", () => {
     expect(undo.body as LikeResult).toEqual({ liked: false, likeCount: 0 });
   });
 
+  it("一覧でも、自分がいいねしたキャラが分かる", async () => {
+    const a = await post("A", ["海"]);
+    await post("B", ["海"]);
+    await handle(request("POST", `/api/characters/${a.id}/likes`), deps);
+    const liked = async (req: ApiRequest) =>
+      ((await handle(req, deps)).body as Page<CharacterDetail>).items.map((c) => [c.name, c.likedByMe]);
+
+    expect(await liked(request("GET", "/api/characters"))).toEqual([["B", false], ["A", true]]);
+    expect(await liked(request("GET", "/api/characters", undefined, { tag: "海" }))).toEqual([["B", false], ["A", true]]);
+    const other = { ...request("GET", "/api/characters"), headers: {} };
+    expect(await liked(other)).toEqual([["B", false], ["A", false]]); // 別の人には付かない
+  });
+
   it("コメントを付けると件数が増える", async () => {
     const c = await post("A", []);
     const res = await handle(request("POST", `/api/characters/${c.id}/comments`, { author: "", body: "めんそーれ" }), deps);

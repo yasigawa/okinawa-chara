@@ -35,8 +35,8 @@ export class MemoryRepository implements Repository {
     return paginate(all, cursor, limit);
   }
 
-  async hasLiked(characterId: string, clientId: string): Promise<boolean> {
-    return this.likes.has(`${characterId}:${clientId}`);
+  async likedIds(characterIds: string[], clientId: string): Promise<Set<string>> {
+    return new Set(characterIds.filter((id) => this.likes.has(`${id}:${clientId}`)));
   }
 
   async like(characterId: string, clientId: string): Promise<LikeResult | undefined> {

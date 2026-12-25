@@ -8,6 +8,7 @@ import {
   type Character,
   type CharacterDetail,
   type Comment,
+  type Page,
 } from "@chara/shared";
 import type { Auth } from "./auth.ts";
 import { EXTENSIONS, type ImageStore } from "./image-store.ts";
@@ -105,7 +106,9 @@ export async function handle(req: ApiRequest, deps: Deps): Promise<ApiResponse> 
 async function listCharacters(req: ApiRequest, _params: string[], { repo }: Deps): Promise<ApiResponse> {
   const tag = req.query.tag ? normalizeTag(req.query.tag) : "";
   const options = { limit: PAGE_SIZE, ...(tag ? { tag } : {}), ...(req.query.cursor ? { cursor: req.query.cursor } : {}) };
-  return { status: 200, body: await repo.listCharacters(options) };
+  const page = await repo.listCharacters(options);
+  const body: Page<CharacterDetail> = { ...page, items: await withLikedByMe(req, page.items, repo) };
+  return { status: 200, body };
 }
 
 async function createCharacter(req: ApiRequest, _params: string[], deps: Deps): Promise<ApiResponse> {
@@ -158,12 +161,15 @@ async function deleteImage({ imageUrl }: Character, { images }: Deps): Promise<v
 async function getCharacter(req: ApiRequest, [id]: string[], { repo }: Deps): Promise<ApiResponse> {
   const character = await repo.getCharacter(id!);
   if (!character) throw new HttpError(404, "キャラクターが見つかりません");
-  const clientId = getClientId(req, false);
-  const detail: CharacterDetail = {
-    ...character,
-    likedByMe: clientId ? await repo.hasLiked(character.id, clientId) : false,
-  };
+  const [detail] = await withLikedByMe(req, [character], repo);
   return { status: 200, body: detail };
+}
+
+/** 見ている人がいいね済みかどうかを足す。1件ずつではなくまとめて調べる */
+async function withLikedByMe(req: ApiRequest, characters: Character[], repo: Repository): Promise<CharacterDetail[]> {
+  const clientId = getClientId(req, false);
+  const liked = clientId ? await repo.likedIds(characters.map((c) => c.id), clientId) : new Set<string>();
+  return characters.map((c) => ({ ...c, likedByMe: liked.has(c.id) }));
 }
 
 async function like(req: ApiRequest, [id]: string[], { repo }: Deps): Promise<ApiResponse> {

@@ -1,4 +1,4 @@
-import { normalizeTag, type Character } from "@chara/shared";
+import { normalizeTag, type Character, type CharacterDetail } from "@chara/shared";
 import { useEffect, useState, type SubmitEvent } from "react";
 import { api } from "../api.ts";
 import { CharacterCard } from "../components/CharacterCard.tsx";
@@ -14,7 +14,7 @@ export function ListPage({ tag }: { tag: string | undefined }) {
   const isAdmin = useIsAdmin();
   usePageTitle();
 
-  const [characters, setCharacters] = useState<Character[]>([]);
+  const [characters, setCharacters] = useState<CharacterDetail[]>([]);
   const [nextCursor, setNextCursor] = useState<string>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>();
