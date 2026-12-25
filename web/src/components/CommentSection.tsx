@@ -1,6 +1,7 @@
 import { LIMITS, type Comment } from "@chara/shared";
 import { useEffect, useState, type SubmitEvent } from "react";
 import { api } from "../api.ts";
+import { useIsAdmin } from "../session.ts";
 import { ErrorBox, formatDate } from "./common.tsx";
 
 /** コメントの一覧と投稿フォーム */
@@ -8,6 +9,8 @@ export function CommentSection({ characterId, initialCount }: { characterId: str
   const [comments, setComments] = useState<Comment[]>([]);
   const [count, setCount] = useState(initialCount);
   const [loadError, setLoadError] = useState<unknown>();
+  const [deleteError, setDeleteError] = useState<unknown>();
+  const isAdmin = useIsAdmin();
 
   useEffect(() => {
     let active = true; // 読み込み中に別の画面へ移ったら、結果を捨てるための目印
@@ -32,6 +35,18 @@ export function CommentSection({ characterId, initialCount }: { characterId: str
     setCount((n) => n + 1);
   }
 
+  async function remove(comment: Comment): Promise<void> {
+    if (!confirm(`${comment.author} さんのコメントを削除しますか？元に戻せません。`)) return;
+    setDeleteError(undefined);
+    try {
+      await api.deleteComment(characterId, comment.id);
+      setComments((current) => current.filter((c) => c.id !== comment.id));
+      setCount((n) => n - 1);
+    } catch (err) {
+      setDeleteError(err);
+    }
+  }
+
   return (
     <section className="comment-section">
       <h2>
@@ -43,11 +58,17 @@ export function CommentSection({ characterId, initialCount }: { characterId: str
           <li key={c.id} className="comment">
             <p className="comment-meta">
               <strong>{c.author}</strong> ・ {formatDate(c.createdAt)}
+              {isAdmin && (
+                <button className="link" type="button" onClick={() => void remove(c)}>
+                  削除
+                </button>
+              )}
             </p>
             <p className="comment-body">{c.body}</p>
           </li>
         ))}
       </ol>
+      {deleteError !== undefined && <ErrorBox error={deleteError} />}
       <CommentForm characterId={characterId} onAdded={onAdded} />
     </section>
   );

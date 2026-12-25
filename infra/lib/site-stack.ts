@@ -2,7 +2,8 @@ import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CfnOutput, Duration, RemovalPolicy, Stack, type StackProps } from "aws-cdk-lib";
-import { CfnStage, HttpApi } from "aws-cdk-lib/aws-apigatewayv2";
+import { CfnStage, HttpApi, HttpMethod } from "aws-cdk-lib/aws-apigatewayv2";
+import { HttpUserPoolAuthorizer } from "aws-cdk-lib/aws-apigatewayv2-authorizers";
 import { HttpLambdaIntegration } from "aws-cdk-lib/aws-apigatewayv2-integrations";
 import {
   AllowedMethods,
@@ -14,6 +15,7 @@ import {
   ViewerProtocolPolicy,
 } from "aws-cdk-lib/aws-cloudfront";
 import { HttpOrigin, S3BucketOrigin } from "aws-cdk-lib/aws-cloudfront-origins";
+import { UserPool } from "aws-cdk-lib/aws-cognito";
 import { AttributeType, Billing, TableV2 } from "aws-cdk-lib/aws-dynamodb";
 import { Architecture, Runtime } from "aws-cdk-lib/aws-lambda";
 import { NodejsFunction, OutputFormat } from "aws-cdk-lib/aws-lambda-nodejs";
@@ -109,6 +111,27 @@ export class SiteStack extends Stack {
       cors: [{ allowedMethods: [HttpMethods.POST], allowedOrigins: ["*"], allowedHeaders: ["*"] }],
     });
 
+    // ================= Cognito（管理者のログイン） =================
+    // 自分では登録できないユーザー一覧。ここに登録した人＝管理者（登録のしかたは docs/GUIDE.md）
+    const adminPool = new UserPool(this, "AdminPool", {
+      selfSignUpEnabled: false, // ★ true にすると、誰でも管理者になれてしまう
+      signInAliases: { email: true },
+      passwordPolicy: {
+        minLength: 12,
+        requireLowercase: true,
+        requireDigits: true,
+        requireUppercase: false,
+        requireSymbols: false,
+      },
+      removalPolicy, // 消えても登録し直せばよいので、データ扱いにはしない
+    });
+    const adminClient = adminPool.addClient("Web", {
+      authFlows: { userPassword: true },
+      disableOAuth: true,
+      preventUserExistenceErrors: true, // 登録済みのメールアドレスかどうかを、エラーから探られないようにする
+      accessTokenValidity: Duration.hours(8),
+    });
+
     // ================= Lambda（API の処理） =================
     // NodejsFunction は TypeScript を esbuild で自動的に JavaScript に変換・まとめてくれます
     const apiFunction = new NodejsFunction(this, "ApiFunction", {
@@ -134,6 +157,7 @@ export class SiteStack extends Stack {
         LIKES_TABLE: likes.tableName,
         COMMENTS_TABLE: comments.tableName,
         IMAGES_BUCKET: imagesBucket.bucketName,
+        USER_POOL_CLIENT_ID: adminClient.userPoolClientId,
         NODE_OPTIONS: "--enable-source-maps",
       },
       logGroup: new LogGroup(this, "ApiLogs", { retention: RetentionDays.ONE_MONTH, removalPolicy }),
@@ -142,12 +166,26 @@ export class SiteStack extends Stack {
     // 「最小権限」: この Lambda に必要な操作だけを許可する（IAM ポリシーは CDK が自動で作る）
     for (const table of [characters, tags, likes, comments]) table.grantReadWriteData(apiFunction);
     imagesBucket.grantPut(apiFunction);
+    imagesBucket.grantDelete(apiFunction);
 
     // ================= API Gateway（HTTP API） =================
+    const apiIntegration = new HttpLambdaIntegration("ApiIntegration", apiFunction);
     const httpApi = new HttpApi(this, "Api", {
       description: `ちゅらキャラ図鑑 API${label}`,
-      defaultIntegration: new HttpLambdaIntegration("ApiIntegration", apiFunction),
+      defaultIntegration: apiIntegration, // 下の adminRoutes 以外は、誰でも呼べる
     });
+    // 管理者だけの経路。正しいトークンがないリクエストは、Lambda に届く前に API Gateway が 401 で断る。
+    // api/src/app.ts の `admin: true` と同じ経路を書く
+    const adminRoutes: [string, HttpMethod[]][] = [
+      ["/api/characters", [HttpMethod.POST]],
+      ["/api/characters/{id}", [HttpMethod.PUT, HttpMethod.DELETE]],
+      ["/api/characters/{id}/comments/{commentId}", [HttpMethod.DELETE]],
+      ["/api/uploads", [HttpMethod.POST]],
+    ];
+    const authorizer = new HttpUserPoolAuthorizer("AdminAuthorizer", adminPool, { userPoolClients: [adminClient] });
+    for (const [path, methods] of adminRoutes) {
+      httpApi.addRoutes({ path, methods, integration: apiIntegration, authorizer });
+    }
     // 「エスケープハッチ」: L2 で設定できない項目は、元の CloudFormation リソース（L1）を直接いじる。
     // 秒間リクエスト数に上限を付けて、いたずらや無限ループで料金が膨らむのを防ぎます。
     const stage = httpApi.defaultStage?.node.defaultChild as CfnStage;
@@ -196,6 +234,7 @@ export class SiteStack extends Stack {
 
     // ================= 出力（デプロイ後に表示される） =================
     new CfnOutput(this, "SiteUrl", { value: `https://${distribution.distributionDomainName}` });
+    new CfnOutput(this, "AdminPoolId", { value: adminPool.userPoolId, description: "管理者を登録するときに使う" });
     new CfnOutput(this, "ApiDirectUrl", { value: httpApi.apiEndpoint, description: "デバッグ用（普段は SiteUrl/api を使う）" });
   }
 }

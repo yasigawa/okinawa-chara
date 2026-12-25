@@ -7,13 +7,15 @@ import { randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage } from "node:http";
 import { MAX_IMAGE_BYTES, type Character } from "@chara/shared";
 import { handle, type Deps } from "./app.ts";
+import { LocalAuth } from "./auth.ts";
 import { LocalImageStore } from "./image-store.ts";
 import { MemoryRepository } from "./memory-repository.ts";
 
 const PORT = Number(process.env.PORT ?? 8787);
 const images = new LocalImageStore();
 const repo = new MemoryRepository();
-const deps: Deps = { repo, images, newId: randomUUID, now: () => new Date() };
+const auth = new LocalAuth();
+const deps: Deps = { repo, images, auth, newId: randomUUID, now: () => new Date() };
 
 await seed(repo);
 
@@ -59,7 +61,14 @@ const server = createServer(async (req, res) => {
   for (const [k, v] of Object.entries(req.headers)) headers[k] = Array.isArray(v) ? v.join(",") : v;
 
   const result = await handle(
-    { method, path: url.pathname, query: Object.fromEntries(url.searchParams), headers, body: body || undefined },
+    {
+      method,
+      path: url.pathname,
+      query: Object.fromEntries(url.searchParams),
+      headers,
+      body: body || undefined,
+      isAdmin: auth.isAdmin(headers.authorization),
+    },
     deps,
   );
   console.log(`${method} ${url.pathname} → ${result.status}`);
@@ -69,6 +78,7 @@ const server = createServer(async (req, res) => {
 
 server.listen(PORT, () => {
   console.log(`ローカル API: http://localhost:${PORT}/api/characters`);
+  console.log(`管理者ログイン（ローカル専用）: ${LocalAuth.EMAIL} / ${LocalAuth.PASSWORD}`);
 });
 
 /** 動作確認用のサンプルデータ */

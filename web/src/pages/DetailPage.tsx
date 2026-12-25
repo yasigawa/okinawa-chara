@@ -1,14 +1,17 @@
 import type { CharacterDetail } from "@chara/shared";
 import { useEffect, useState } from "react";
 import { api } from "../api.ts";
+import { AdminActions } from "../components/AdminActions.tsx";
 import { CommentSection } from "../components/CommentSection.tsx";
 import { ErrorBox, formatDate, Loading, Portrait, TagLinks } from "../components/common.tsx";
 import { LikeButton } from "../components/LikeButton.tsx";
 import { usePageTitle } from "../page-title.ts";
+import { useIsAdmin } from "../session.ts";
 
 export function DetailPage({ id }: { id: string }) {
   const [character, setCharacter] = useState<CharacterDetail>();
   const [error, setError] = useState<unknown>();
+  const isAdmin = useIsAdmin();
   usePageTitle(character?.name);
 
   useEffect(() => {
@@ -51,6 +54,7 @@ export function DetailPage({ id }: { id: string }) {
           <p className="description">{character.description}</p>
           <p className="posted">投稿日 {formatDate(character.createdAt)}</p>
           <LikeButton character={character} />
+          {isAdmin && <AdminActions character={character} />}
         </div>
       </article>
       <CommentSection characterId={id} initialCount={character.commentCount} />

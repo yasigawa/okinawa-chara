@@ -11,6 +11,18 @@ export class MemoryRepository implements Repository {
     this.characters.set(character.id, { ...character });
   }
 
+  async updateCharacter(before: Character, after: Character): Promise<boolean> {
+    if (!this.characters.has(before.id)) return false;
+    this.characters.set(before.id, { ...after });
+    return true;
+  }
+
+  async deleteCharacter({ id }: Character): Promise<void> {
+    this.characters.delete(id);
+    this.comments = this.comments.filter((c) => c.characterId !== id);
+    for (const key of this.likes) if (key.startsWith(`${id}:`)) this.likes.delete(key);
+  }
+
   async getCharacter(id: string): Promise<Character | undefined> {
     const c = this.characters.get(id);
     return c ? { ...c } : undefined;
@@ -50,6 +62,15 @@ export class MemoryRepository implements Repository {
     if (!c) return false;
     this.comments.push({ ...comment });
     c.commentCount += 1;
+    return true;
+  }
+
+  async deleteComment(characterId: string, commentId: string): Promise<boolean> {
+    const index = this.comments.findIndex((c) => c.characterId === characterId && c.id === commentId);
+    if (index < 0) return false;
+    this.comments.splice(index, 1);
+    const c = this.characters.get(characterId);
+    if (c) c.commentCount -= 1;
     return true;
   }
 

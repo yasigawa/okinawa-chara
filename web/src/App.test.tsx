@@ -1,10 +1,11 @@
-import type { Character, CharacterDetail } from "@chara/shared";
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import type { Character, CharacterDetail, Comment } from "@chara/shared";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, ApiFailure } from "./api.ts";
 import { App } from "./App.tsx";
 import { parseHash } from "./route.ts";
+import { endSession, startSession } from "./session.ts";
 
 /** 画面のテスト。API は偽物に差し替えて、「利用者が見て、押して、どうなるか」を確かめます。 */
 
@@ -20,6 +21,13 @@ const chura: CharacterDetail = {
   likedByMe: false,
 };
 const gani: Character = { ...chura, id: "22222222-2222-2222-2222-222222222222", name: "ガニ爺", tags: ["森"] };
+const comment: Comment = {
+  id: "44444444-4444-4444-4444-444444444444",
+  characterId: chura.id,
+  author: "うちなー",
+  body: "かわいい",
+  createdAt: chura.createdAt,
+};
 
 function open(hash: string): void {
   history.replaceState(null, "", hash);
@@ -34,6 +42,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  endSession();
   vi.restoreAllMocks();
 });
 
@@ -42,6 +51,8 @@ describe("URL の読み取り", () => {
     expect(parseHash("")).toEqual({ name: "list" });
     expect(parseHash("#/tags/%E6%B5%B7")).toEqual({ name: "list", tag: "海" });
     expect(parseHash("#/c/abc")).toEqual({ name: "detail", id: "abc" });
+    expect(parseHash("#/c/abc/edit")).toEqual({ name: "edit", id: "abc" });
+    expect(parseHash("#/login")).toEqual({ name: "login" });
     expect(parseHash("#/new")).toEqual({ name: "new" });
     expect(parseHash("#/xxx")).toEqual({ name: "notFound" });
     expect(parseHash("#/tags/%E3")).toEqual({ name: "notFound" }); // 壊れた URL でも落ちない
@@ -122,6 +133,7 @@ describe("詳細", () => {
 
 describe("投稿", () => {
   beforeEach(() => {
+    startSession("token", 3600);
     URL.createObjectURL = () => "blob:preview"; // jsdom にはない機能なので補う
     URL.revokeObjectURL = () => {};
   });
@@ -160,5 +172,79 @@ describe("投稿", () => {
 
     expect((await screen.findByRole("alert")).textContent).toBe("画像は 4MB 以下にしてください");
     expect(upload).not.toHaveBeenCalled();
+  });
+});
+
+describe("管理者", () => {
+  it("ログインしていない人には、投稿・編集・削除を出さない", async () => {
+    vi.mocked(api.listComments).mockResolvedValue({ items: [comment] });
+    open(`#/c/${chura.id}`);
+    await screen.findByText(comment.body);
+    expect(screen.queryByRole("link", { name: "＋ キャラを投稿" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "編集" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "削除" })).toBeNull();
+    act(() => {
+      location.hash = "#/new";
+    });
+    expect(await screen.findByText(/管理者だけが使えます/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "投稿する" })).toBeNull();
+  });
+
+  it("仮パスワードなら新しいパスワードを決めてログインし、ログアウトもできる", async () => {
+    const login = vi
+      .spyOn(api, "login")
+      .mockResolvedValueOnce({ status: "newPasswordRequired" })
+      .mockResolvedValueOnce({ status: "ok", token: "t", expiresIn: 3600 });
+    open("#/login");
+    await userEvent.type(screen.getByLabelText("メールアドレス"), "a@example.com");
+    await userEvent.type(screen.getByLabelText("パスワード"), "temporary");
+    await userEvent.click(screen.getByRole("button", { name: "ログイン" }));
+    await userEvent.type(await screen.findByLabelText(/新しいパスワード/), "new-password-1");
+    await userEvent.click(screen.getByRole("button", { name: "ログイン" }));
+
+    expect(await screen.findByRole("link", { name: "＋ キャラを投稿" })).toBeTruthy();
+    expect(login).toHaveBeenLastCalledWith({ email: "a@example.com", password: "temporary", newPassword: "new-password-1" });
+    await userEvent.click(screen.getByRole("button", { name: "ログアウト" }));
+    expect(screen.queryByRole("link", { name: "＋ キャラを投稿" })).toBeNull();
+  });
+
+  it("今の内容が入ったフォームで編集できる", async () => {
+    startSession("token", 3600);
+    const update = vi.spyOn(api, "updateCharacter").mockResolvedValue(chura);
+    open(`#/c/${chura.id}/edit`);
+    const name = await screen.findByLabelText<HTMLInputElement>("名前 *");
+    expect(name.value).toBe("ちゅらまる");
+    await userEvent.clear(name);
+    await userEvent.type(name, "新しい名前");
+    await userEvent.click(screen.getByRole("button", { name: "保存する" }));
+
+    await waitFor(() => expect(location.hash).toBe(`#/c/${chura.id}`));
+    expect(update).toHaveBeenCalledWith(chura.id, {
+      name: "新しい名前",
+      area: "本島南部",
+      description: "海を見守るシーサー",
+      tags: ["シーサー", "海"],
+    });
+  });
+
+  it("確認してから、コメントとキャラを削除する", async () => {
+    startSession("token", 3600);
+    vi.mocked(api.getCharacter).mockResolvedValue({ ...chura, commentCount: 1 });
+    vi.mocked(api.listComments).mockResolvedValue({ items: [comment] });
+    const removeComment = vi.spyOn(api, "deleteComment").mockResolvedValue({});
+    const removeCharacter = vi.spyOn(api, "deleteCharacter").mockResolvedValue({});
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    open(`#/c/${chura.id}`);
+    const button = within(await screen.findByRole("listitem")).getByRole("button", { name: "削除" });
+    await userEvent.click(button);
+    expect(removeComment).not.toHaveBeenCalled(); // 「キャンセル」なら消さない
+
+    confirm.mockReturnValue(true);
+    await userEvent.click(button);
+    expect(await screen.findByRole("heading", { name: "コメント 0" })).toBeTruthy();
+    expect(removeComment).toHaveBeenCalledWith(chura.id, comment.id);
+    await userEvent.click(screen.getByRole("button", { name: "削除" }));
+    await waitFor(() => expect(location.hash).toBe("#/"));
+    expect(removeCharacter).toHaveBeenCalledWith(chura.id);
   });
 });

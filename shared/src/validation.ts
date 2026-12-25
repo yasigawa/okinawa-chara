@@ -3,6 +3,7 @@ import {
   IMAGE_CONTENT_TYPES,
   type Area,
   type ImageContentType,
+  type LoginInput,
   type NewCharacterInput,
   type NewCommentInput,
 } from "./types.ts";
@@ -91,6 +92,22 @@ export function validateNewCharacter(input: unknown): Result<NewCharacterInput> 
   if (kana) value.kana = kana;
   if (typeof imageKey === "string") value.imageKey = imageKey;
   return { ok: true, value };
+}
+
+export function validateLogin(input: unknown): Result<LoginInput> {
+  if (!isRecord(input)) return { ok: false, errors: ["JSON オブジェクトを送ってください"] };
+  const { password, newPassword } = input; // パスワードは空白も文字のうちなので、trim しない
+  const email = text(input.email);
+  if (!email || email.length > 128 || !isPassword(password)) {
+    return { ok: false, errors: ["メールアドレスとパスワードを入力してください"] };
+  }
+  if (newPassword === undefined) return { ok: true, value: { email, password } };
+  if (!isPassword(newPassword)) return { ok: false, errors: ["新しいパスワードを入力してください"] };
+  return { ok: true, value: { email, password, newPassword } };
+}
+
+function isPassword(v: unknown): v is string {
+  return typeof v === "string" && v.length > 0 && v.length <= 256;
 }
 
 export function validateNewComment(input: unknown): Result<NewCommentInput> {
