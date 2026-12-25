@@ -24,7 +24,7 @@ GitHub に push ─▶ GitHub Actions（型チェック・テスト・ビルド�
 |---|---|---|
 | `shared/` | 画面と API で共通の**型**と**入力チェック** | TypeScript |
 | `api/` | API 本体。Lambda で動く | Lambda, DynamoDB, S3 |
-| `web/` | 画面（フレームワークなしの素の TypeScript） | Vite |
+| `web/` | 画面（TypeScript で書いた React） | React, Vite |
 | `infra/` | AWS の構成をコードで書いたもの | AWS CDK |
 | `.github/workflows/` | 自動テスト・自動デプロイ | GitHub Actions |
 | `docs/GUIDE.md` | **手順書（ここから読む）** | |
