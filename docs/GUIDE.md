@@ -295,9 +295,23 @@ API Gateway のスロットリング（秒間20リクエスト）で、いたず
 ### 全部消すとき
 
 ```bash
-npm run destroy --workspace infra       # サイト（データ・画像も消えます）
+npm run destroy:stg --workspace infra   # 検証環境（データ・画像も消えます）
 npx --workspace infra cdk destroy GithubOidcStack
 ```
+
+**本番環境は、間違えて消さないように保護してあります。**
+
+| 守るもの | 設定 |
+|---|---|
+| スタック | 削除保護。`npm run destroy --workspace infra` は拒否されます |
+| 投稿データ（DynamoDB） | テーブルの削除保護 ＋ 直近35日間の好きな時点に復元できる（PITR） |
+| 画像（S3） | スタックを消しても残る ＋ 消した画像も30日間は戻せる |
+
+本当に本番も消すときは、次の順に行います。
+
+1. CloudFormation の画面で `OkinawaCharaStack` の「削除保護」を無効にする
+2. `npm run destroy --workspace infra` を実行する（テーブル4つと画像バケットは残ります）
+3. 残ったテーブルの「削除保護」をオフにして削除し、画像バケットを空にして削除する（**ここで消したデータは戻せません**）
 
 `CDKToolkit` スタック（bootstrap）は残ります。不要なら CloudFormation の画面から削除し、残った `cdk-...-assets-...` バケットも削除してください。
 
