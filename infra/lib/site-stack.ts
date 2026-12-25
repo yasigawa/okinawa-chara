@@ -40,17 +40,28 @@ export interface SiteStackProps extends StackProps {
 
 export class SiteStack extends Stack {
   constructor(scope: Construct, id: string, props: SiteStackProps) {
-    super(scope, id, props);
-    const label = props.stage === "prod" ? "" : `【${props.stage}】`;
+    const isProd = props.stage === "prod";
+    // 本番は「スタックの削除保護」もオン。間違えて cdk destroy しても AWS が拒否します
+    super(scope, id, { ...props, terminationProtection: isProd });
+    const label = isProd ? "" : `【${props.stage}】`;
 
-    // 学習用なので、スタックを消したらデータも消える設定（本番では RETAIN にします）
+    // 作り直せるもの（画面のファイル・ログ）は、スタックを消したら一緒に消す
     const removalPolicy = RemovalPolicy.DESTROY;
+    // 作り直せないもの（投稿データ・画像）は、本番ではスタックを消しても残す。検証では消す
+    const dataRemovalPolicy = isProd ? RemovalPolicy.RETAIN : RemovalPolicy.DESTROY;
+    // 全テーブル共通の保護設定
+    const tableProtection = {
+      removalPolicy: dataRemovalPolicy,
+      deletionProtection: isProd, // テーブルの削除を AWS が拒否する
+      // 直近35日間の好きな時点のデータを、新しいテーブルとして復元できる（ポイントインタイムリカバリ）
+      pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: isProd },
+    };
 
     // ================= DynamoDB（データベース） =================
     const characters = new TableV2(this, "Characters", {
       partitionKey: { name: "id", type: AttributeType.STRING },
       billing: Billing.onDemand(), // 使った分だけ課金。アクセスが少なければほぼ0円
-      removalPolicy,
+      ...tableProtection,
       globalSecondaryIndexes: [
         {
           indexName: "byCreatedAt",
@@ -63,19 +74,19 @@ export class SiteStack extends Stack {
       partitionKey: { name: "tag", type: AttributeType.STRING },
       sortKey: { name: "sk", type: AttributeType.STRING },
       billing: Billing.onDemand(),
-      removalPolicy,
+      ...tableProtection,
     });
     const likes = new TableV2(this, "Likes", {
       partitionKey: { name: "characterId", type: AttributeType.STRING },
       sortKey: { name: "clientId", type: AttributeType.STRING },
       billing: Billing.onDemand(),
-      removalPolicy,
+      ...tableProtection,
     });
     const comments = new TableV2(this, "Comments", {
       partitionKey: { name: "characterId", type: AttributeType.STRING },
       sortKey: { name: "sk", type: AttributeType.STRING },
       billing: Billing.onDemand(),
-      removalPolicy,
+      ...tableProtection,
     });
 
     // ================= S3（ファイル置き場） =================
@@ -89,8 +100,11 @@ export class SiteStack extends Stack {
     const imagesBucket = new Bucket(this, "ImagesBucket", {
       blockPublicAccess: BlockPublicAccess.BLOCK_ALL,
       enforceSSL: true,
-      removalPolicy,
-      autoDeleteObjects: true,
+      removalPolicy: dataRemovalPolicy,
+      autoDeleteObjects: !isProd,
+      // 本番では、消したり上書きしたりした画像も30日間は元に戻せるようにする（バージョニング）
+      versioned: isProd,
+      lifecycleRules: isProd ? [{ noncurrentVersionExpiration: Duration.days(30) }] : [],
       // ブラウザから署名付き POST で直接アップロードするための CORS 設定
       cors: [{ allowedMethods: [HttpMethods.POST], allowedOrigins: ["*"], allowedHeaders: ["*"] }],
     });
