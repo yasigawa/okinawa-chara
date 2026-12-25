@@ -9,10 +9,14 @@ export interface ListOptions {
 /**
  * データの保存先の「約束ごと（インターフェース）」。
  * 本番は DynamoDB 版、ローカル開発とテストはメモリ版を使います。
- * API 本体（app.ts）はこのインターフェースしか知らないので、保存先を差し替えても動きます。。
+ * API 本体（app.ts）はこのインターフェースしか知らないので、保存先を差し替えても動きます。
  */
 export interface Repository {
   createCharacter(character: Character): Promise<void>;
+  /** before から after に書き換える。先に消された・変えられたときは false */
+  updateCharacter(before: Character, after: Character): Promise<boolean>;
+  /** キャラと、そのタグ・いいね・コメントをまとめて消す */
+  deleteCharacter(character: Character): Promise<void>;
   getCharacter(id: string): Promise<Character | undefined>;
   listCharacters(options: ListOptions): Promise<Page<Character>>;
 
@@ -23,6 +27,8 @@ export interface Repository {
 
   /** キャラが存在しなければ false */
   addComment(comment: Comment): Promise<boolean>;
+  /** コメントが存在しなければ false */
+  deleteComment(characterId: string, commentId: string): Promise<boolean>;
   listComments(characterId: string, options: Omit<ListOptions, "tag">): Promise<Page<Comment>>;
 }
 

@@ -1,6 +1,7 @@
 import { DynamoDBClient, TransactionCanceledException } from "@aws-sdk/client-dynamodb";
 import {
   BatchGetCommand,
+  BatchWriteCommand,
   DynamoDBDocumentClient,
   GetCommand,
   QueryCommand,
@@ -63,6 +64,85 @@ export class DynamoRepository implements Repository {
         ],
       }),
     );
+  }
+
+  async updateCharacter(before: Character, after: Character): Promise<boolean> {
+    const sk = `${before.createdAt}#${before.id}`;
+    const added = after.tags.filter((t) => !before.tags.includes(t));
+    const removed = before.tags.filter((t) => !after.tags.includes(t));
+
+    // 値がある項目は SET、なくなった任意項目は REMOVE。
+    // いいね数などは触らない（編集中に付いたいいねを古い数で上書きしないため）
+    const { name, area, description, tags, kana, imageUrl } = after;
+    const fields = Object.entries({ name, area, description, tags, kana, imageUrl });
+    const set = fields.filter(([, v]) => v !== undefined);
+    const remove = fields.filter(([, v]) => v === undefined);
+
+    const outcome = await this.transact({
+      TransactItems: [
+        {
+          Update: {
+            TableName: this.tables.characters,
+            Key: { id: before.id },
+            UpdateExpression:
+              `SET ${set.map(([k]) => `#${k} = :${k}`).join(", ")}` +
+              (remove.length > 0 ? ` REMOVE ${remove.map(([k]) => `#${k}`).join(", ")}` : ""),
+            // 読んだ後に誰かがタグを変えていたら中止する（タグ索引とのずれを防ぐ）。キャラが消えていても失敗する
+            ConditionExpression: "#tags = :oldTags",
+            ExpressionAttributeNames: Object.fromEntries(fields.map(([k]) => [`#${k}`, k])),
+            ExpressionAttributeValues: {
+              ...Object.fromEntries(set.map(([k, v]) => [`:${k}`, v])),
+              ":oldTags": before.tags,
+            },
+          },
+        },
+        ...added.map((tag) => ({
+          Put: { TableName: this.tables.tags, Item: { tag, sk, characterId: before.id } },
+        })),
+        ...removed.map((tag) => ({ Delete: { TableName: this.tables.tags, Key: { tag, sk } } })),
+      ],
+    });
+    return outcome === "ok";
+  }
+
+  async deleteCharacter(character: Character): Promise<void> {
+    // 件数が決まっていない明細を先に消し、本体は最後。途中で失敗しても、もう一度消せば続きから進む
+    await this.deleteAll(this.tables.comments, "sk", character.id);
+    await this.deleteAll(this.tables.likes, "clientId", character.id);
+    const sk = `${character.createdAt}#${character.id}`;
+    await this.db.send(
+      new TransactWriteCommand({
+        TransactItems: [
+          { Delete: { TableName: this.tables.characters, Key: { id: character.id } } },
+          ...character.tags.map((tag) => ({ Delete: { TableName: this.tables.tags, Key: { tag, sk } } })),
+        ],
+      }),
+    );
+  }
+
+  /** PK が characterId のテーブルから、そのキャラの行を全部消す */
+  private async deleteAll(table: string, sortKey: string, characterId: string): Promise<void> {
+    let startKey: Record<string, unknown> | undefined;
+    do {
+      const res = await this.db.send(
+        new QueryCommand({
+          TableName: table,
+          KeyConditionExpression: "characterId = :id",
+          ExpressionAttributeValues: { ":id": characterId },
+          ProjectionExpression: "characterId, #sk",
+          ExpressionAttributeNames: { "#sk": sortKey },
+          Limit: 25, // BatchWrite で一度に消せるのは25件まで
+          ExclusiveStartKey: startKey,
+        }),
+      );
+      let requests = (res.Items ?? []).map((Key) => ({ DeleteRequest: { Key } }));
+      for (let attempt = 0; requests.length > 0; attempt++) {
+        if (attempt === 5) throw new Error(`${table} の行を消しきれませんでした`);
+        const written = await this.db.send(new BatchWriteCommand({ RequestItems: { [table]: requests } }));
+        requests = (written.UnprocessedItems?.[table] ?? []) as typeof requests;
+      }
+      startKey = res.LastEvaluatedKey;
+    } while (startKey);
   }
 
   async getCharacter(id: string): Promise<Character | undefined> {
@@ -209,6 +289,52 @@ export class DynamoRepository implements Repository {
       ],
     });
     return outcome === "ok";
+  }
+
+  async deleteComment(characterId: string, commentId: string): Promise<boolean> {
+    const sk = await this.findCommentSortKey(characterId, commentId);
+    if (!sk) return false;
+    const outcome = await this.transact({
+      TransactItems: [
+        {
+          Delete: {
+            TableName: this.tables.comments,
+            Key: { characterId, sk },
+            ConditionExpression: "attribute_exists(sk)", // 二重に消して件数がずれるのを防ぐ
+          },
+        },
+        {
+          Update: {
+            TableName: this.tables.characters,
+            Key: { id: characterId },
+            UpdateExpression: "ADD commentCount :minus",
+            ConditionExpression: "attribute_exists(id)",
+            ExpressionAttributeValues: { ":minus": -1 },
+          },
+        },
+      ],
+    });
+    return outcome === "ok";
+  }
+
+  /** SK は「日時#id」なので、id だけでは直接引けない。そのキャラのコメントの中から探す */
+  private async findCommentSortKey(characterId: string, commentId: string): Promise<string | undefined> {
+    let startKey: Record<string, unknown> | undefined;
+    do {
+      const res = await this.db.send(
+        new QueryCommand({
+          TableName: this.tables.comments,
+          KeyConditionExpression: "characterId = :characterId",
+          FilterExpression: "id = :commentId",
+          ExpressionAttributeValues: { ":characterId": characterId, ":commentId": commentId },
+          ExclusiveStartKey: startKey,
+        }),
+      );
+      const found = res.Items?.[0];
+      if (found) return String(found.sk);
+      startKey = res.LastEvaluatedKey;
+    } while (startKey);
+    return undefined;
   }
 
   async listComments(characterId: string, { cursor, limit }: Omit<ListOptions, "tag">): Promise<Page<Comment>> {

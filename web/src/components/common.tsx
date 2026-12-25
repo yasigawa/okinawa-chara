@@ -1,4 +1,5 @@
 import type { Character } from "@chara/shared";
+import type { ReactNode } from "react";
 import { ApiFailure } from "../api.ts";
 import { tagHref } from "../route.ts";
 
@@ -56,6 +57,17 @@ export function ErrorList({ messages }: { messages: string[] }) {
         <li key={m}>{m}</li>
       ))}
     </ul>
+  );
+}
+
+/** フォームの1項目（見出し・入力欄・説明） */
+export function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+  return (
+    <label className="field">
+      <span className="label">{label}</span>
+      {children}
+      {hint && <small>{hint}</small>}
+    </label>
   );
 }
 

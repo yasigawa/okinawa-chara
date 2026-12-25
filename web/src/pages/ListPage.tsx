@@ -5,11 +5,13 @@ import { CharacterCard } from "../components/CharacterCard.tsx";
 import { ErrorBox, Loading, TagLinks } from "../components/common.tsx";
 import { usePageTitle } from "../page-title.ts";
 import { tagHref } from "../route.ts";
+import { useIsAdmin } from "../session.ts";
 
 const TAG_CLOUD_SIZE = 12;
 
 export function ListPage({ tag }: { tag: string | undefined }) {
   const current = (tag && normalizeTag(tag)) || undefined;
+  const isAdmin = useIsAdmin();
   usePageTitle();
 
   const [characters, setCharacters] = useState<Character[]>([]);
@@ -67,7 +69,8 @@ export function ListPage({ tag }: { tag: string | undefined }) {
         ))}
         {isEmpty && (
           <p className="empty">
-            {current ? "このタグのキャラはまだいません。" : "まだ投稿がありません。"} <a href="#/new">最初のキャラを投稿する</a>
+            {current ? "このタグのキャラはまだいません。" : "まだ投稿がありません。"}{" "}
+            {isAdmin && <a href="#/new">最初のキャラを投稿する</a>}
           </p>
         )}
       </div>
@@ -92,7 +95,7 @@ function Hero() {
         <br />
         集まれ。
       </h1>
-      <p>シーサーも、ゴーヤーも、海の精霊も。あなたの考えたキャラを投稿して、タグでつながろう。</p>
+      <p>シーサーも、ゴーヤーも、海の精霊も。お気に入りのキャラを見つけて、いいねやコメントで応援しよう。</p>
     </div>
   );
 }

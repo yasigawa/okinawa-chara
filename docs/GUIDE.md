@@ -38,7 +38,11 @@ npm run dev
 ```
 
 ブラウザで http://localhost:5173 を開くと、サンプルのキャラが3体表示されます。
-投稿・いいね・コメント・タグ検索を試してみてください（データはメモリ上なので、止めると消えます）。
+いいね・コメント・タグ検索を試してみてください（データはメモリ上なので、止めると消えます）。
+投稿・編集・削除は管理者だけができます。画面下の「管理者ログイン」から、次のローカル専用ユーザーで入れます。
+
+- メールアドレス: `admin@example.com`
+- パスワード: `local-admin`
 
 裏では2つのサーバーが動いています。
 
@@ -176,6 +180,29 @@ OkinawaCharaStack.SiteUrl = https://dxxxxxxxxxxxx.cloudfront.net
 
 この URL を開けば公開完了です 🎉 スマホからも見られます。
 
+### 4-3. 管理者を登録する（環境ごとに1回）
+
+投稿できるのは管理者だけです。最初は誰も登録されていないので、自分を登録します。
+検証と本番ではユーザーも別なので、**それぞれで**行ってください。
+
+1. ユーザープールの ID を調べる（検証は `OkinawaCharaStack-stg`、本番は `OkinawaCharaStack`）
+
+```bash
+aws cloudformation describe-stacks --stack-name OkinawaCharaStack-stg --query "Stacks[0].Outputs[?OutputKey=='AdminPoolId'].OutputValue" --output text
+```
+
+2. 自分のメールアドレスを登録する（仮パスワードがメールで届きます）
+
+```bash
+aws cognito-idp admin-create-user --user-pool-id <1のID> --username <メールアドレス> --user-attributes Name=email,Value=<メールアドレス> Name=email_verified,Value=true --desired-delivery-mediums EMAIL
+```
+
+3. サイトの一番下の「管理者ログイン」を開き、仮パスワードでログインする。続けて新しいパスワードを決める
+
+> 仮パスワードの期限は7日です。切れたら 2 のコマンドの最後に `--message-action RESEND` を付けて送り直します。
+> パスワードを忘れたら `aws cognito-idp admin-set-user-password --user-pool-id <ID> --username <メールアドレス> --password <仮パスワード>` で仮パスワードを付け直してください。
+> 管理者をやめさせるときは `aws cognito-idp admin-delete-user --user-pool-id <ID> --username <メールアドレス>` です。ただし、ログイン中の人は最長8時間そのまま使えます。
+
 > **CDK って何？** AWS の構成（S3・Lambda・DynamoDB など）を TypeScript で書くと、CloudFormation という AWS の設定ファイルに変換して、まとめて作ってくれる道具です。
 > 画面でポチポチ作るのと違い、何を作ったかがコードに残り、消すのも作り直すのも1コマンドです。
 >
@@ -263,11 +290,12 @@ git push -u origin feature/xxx # GitHub で develop 向けのプルリクエス�
 |---|---|
 | CloudFormation | `OkinawaCharaStack` → 「リソース」タブ。CDK が作ったもの全部 |
 | DynamoDB | テーブル → 項目を探索。投稿すると `Characters`・`Tags` に行が増える |
+| Cognito | ユーザープール → ユーザー。管理者の一覧 |
 | Lambda | `ApiFunction` → モニタリング。呼ばれた回数・時間 |
 | CloudWatch Logs | Lambda のログ。エラーのときはまずここ（`console.error` の出力） |
 | S3 | `WebBucket`（画面）、`ImagesBucket`（投稿画像） |
 | CloudFront | ビヘイビアタブ。`/api/*`・`/images/*`・その他 の振り分け |
-| API Gateway | `Api` → スロットリング（秒間20リクエストの上限） |
+| API Gateway | `Api` → スロットリング（秒間20リクエストの上限）、Authorization（管理者だけの経路） |
 | Billing | 「請求書」と「Cost Explorer」で今月の料金 |
 
 ### DynamoDB の設計
@@ -319,17 +347,20 @@ npx --workspace infra cdk destroy GithubOidcStack
 
 ### 公開するときの注意
 
-今はログインがないので、URL を知っていれば誰でも投稿・画像アップロードができます。
-しばらくは友人だけに URL を共有し、広く公開する前に下の「ログイン」を追加するのがおすすめです。
+投稿・画像アップロード・編集・削除は管理者だけに限っています。いいねとコメントは誰でもできます。
+困ったコメントは、管理者でログインすると詳細画面から消せます。
+
+制限は2か所で確かめています。API Gateway（トークンが本物か）と、`api/src/app.ts` の `admin: true`（その経路が管理者用か）です。
+画面のボタンを隠すだけでは、API を直接呼ばれたときに防げません。
 
 ### 次の一歩（難易度順）
 
 1. **画面を育てる**: 並び替え（いいね順）、地域で絞り込み、自分の投稿だけ表示
 2. **テストを増やす**: `api/test/app.test.ts` を真似して、コメントのページ送りのテストを書く
-3. **ログイン（Amazon Cognito）**: 投稿・いいねをログインユーザーだけに。API Gateway の JWT オーソライザーで守る
+3. **ログインを広げる**: 今は管理者だけ。一般の人もログインして投稿できるようにする（承認してから公開、など）
 4. **独自ドメイン**: Route 53 でドメインを取り、ACM（us-east-1）で証明書を作って CloudFront に設定
 5. **画像のサムネイル**: S3 に画像が置かれたら Lambda で縮小（S3 イベント通知）
-6. **通報ボタン・管理画面**: 不適切な投稿を非表示にできるように
+6. **通報ボタン**: 困ったコメントを見た人が知らせられるように
 7. **ステージング環境**: CDK のスタックを `dev` / `prod` で分け、プルリクエストごとに確認環境を作る
 
 ---
@@ -345,4 +376,5 @@ npx --workspace infra cdk destroy GithubOidcStack
 | Actions で `Not authorized to perform sts:AssumeRoleWithWebIdentity` | `cdk.json` の `githubRepo` の綴り、main・develop ブランチからの実行か、`AWS_ROLE_ARN` を確認。develop 追加前に GithubOidcStack を作った場合は `npm run deploy:oidc --workspace infra` をやり直す。実際に届いた値は CloudTrail の `AssumeRoleWithWebIdentity` イベントの userName（`repo:…:ref:…`）で確認できる |
 | サイトが古いまま | CloudFront のキャッシュ。ブラウザで強制再読み込み（数分で反映） |
 | API が 500 エラー | CloudWatch Logs の `ApiFunction` のログを見る |
+| 管理者ログインで「違います」と出る | その環境（検証／本番）に登録したか確認（4-3）。間違いが続くと、しばらくログインできなくなります |
 | 画像アップロード失敗 | 4MB 以下の PNG/JPEG/WebP か確認（上限は `shared/src/types.ts` の `MAX_IMAGE_MB`） |

@@ -1,10 +1,11 @@
-import { S3Client } from "@aws-sdk/client-s3";
+import { DeleteObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { createPresignedPost } from "@aws-sdk/s3-presigned-post";
 import { MAX_IMAGE_BYTES, type ImageContentType, type UploadTicket } from "@chara/shared";
 
 /** 画像アップロード先の約束ごと。本番は S3、ローカルはメモリ。 */
 export interface ImageStore {
   createUpload(imageKey: string, contentType: ImageContentType): Promise<UploadTicket>;
+  delete(imageKey: string): Promise<void>;
 }
 
 /**
@@ -31,6 +32,10 @@ export class S3ImageStore implements ImageStore {
     });
     return { url, fields, imageKey };
   }
+
+  async delete(imageKey: string): Promise<void> {
+    await this.s3.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: imageKey }));
+  }
 }
 
 /** ローカル開発用: local-server.ts が受け取ってメモリに保存する */
@@ -39,6 +44,10 @@ export class LocalImageStore implements ImageStore {
 
   async createUpload(imageKey: string, contentType: ImageContentType): Promise<UploadTicket> {
     return { url: "/api/_local/upload", fields: { key: imageKey, "Content-Type": contentType }, imageKey };
+  }
+
+  async delete(imageKey: string): Promise<void> {
+    this.files.delete(imageKey);
   }
 }
 

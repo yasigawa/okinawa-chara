@@ -38,6 +38,18 @@ export interface NewCharacterInput {
   imageKey?: string;
 }
 
+// ---------- 管理者ログイン ----------
+export interface LoginInput {
+  email: string;
+  password: string;
+  /** 仮パスワードで最初にログインするときだけ必要 */
+  newPassword?: string;
+}
+
+export type LoginResult =
+  | { status: "ok"; token: string; /** 有効な秒数 */ expiresIn: number }
+  | { status: "newPasswordRequired" };
+
 // ---------- コメント ----------
 export interface Comment {
   id: string;
