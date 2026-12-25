@@ -3,7 +3,9 @@
   "compilerOptions": {
     // ブラウザで動くので DOM の型（document, HTMLElement など）を使えるようにする
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
-    "types": ["vite/client"]
+    "types": ["vite/client"],
+    // .tsx の <div> のような書き方（JSX）を React 用として扱う
+    "jsx": "react-jsx"
   },
   "include": ["src"]
 }

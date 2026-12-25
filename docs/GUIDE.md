@@ -54,10 +54,12 @@ npm run dev
 | 3 | `api/src/repository.ts` | `interface` で「約束」だけ決める。`Omit<>` などのユーティリティ型 |
 | 4 | `api/src/memory-repository.ts` | `implements` でインターフェースを実装する |
 | 5 | `api/src/app.ts` | 依存性の注入（`Deps`）、`class extends Error`、`satisfies` |
-| 6 | `web/src/main.ts` | `switch` と `never` で「書き忘れ」を型エラーにする |
-| 7 | `web/src/dom.ts` | `keyof HTMLElementTagNameMap` でタグ名から戻り値の型を決める |
-| 8 | `web/src/api.ts` | `fetch` を包んだ `request<T>()` |
-| 9 | `api/src/dynamo-repository.ts` | DynamoDB の読み書き（ステップ4以降に読むと分かりやすい） |
+| 6 | `web/src/api.ts` | `fetch` を包んだ `request<T>()` |
+| 7 | `web/src/App.tsx`・`route.ts` | React の入口。`switch` と `never` で「書き忘れ」を型エラーにする |
+| 8 | `web/src/components/LikeButton.tsx` | React の基本。`useState` で状態を持ち、変わると画面が自動で更新される |
+| 9 | `web/src/pages/DetailPage.tsx` | `useEffect` で API から読み込み、部品（コンポーネント）を組み合わせて画面を作る |
+| 10 | `web/src/App.test.tsx` | 画面のテスト。API を偽物に差し替えて「押したらどうなるか」を確かめる |
+| 11 | `api/src/dynamo-repository.ts` | DynamoDB の読み書き（ステップ4以降に読むと分かりやすい） |
 
 ### 練習: わざと壊してみる
 
@@ -66,7 +68,7 @@ npm run dev
 1. `shared/src/types.ts` の `Character` の `likeCount` を `likes` に名前変更 → `npm run typecheck`
    → API と画面の**両方**でエラーが出ます（共通の型を使っている効果）。
 2. `AREAS` に `"久米島"` を足す → 投稿フォームの選択肢に自動で増えます。
-3. `web/src/main.ts` の `View` に `| { name: "about" }` を足す → `switch` の `never` の行でエラーになります。
+3. `web/src/route.ts` の `View` に `| { name: "about" }` を足す → `web/src/App.tsx` の `switch` の `never` の行でエラーになります。
 
 確認できたら元に戻しましょう（`git checkout .` でも戻せます。ステップ2の後なら）。
 
@@ -229,7 +231,7 @@ npm run deploy:oidc --workspace infra
 
 ### 5-4. 試す
 
-`web/src/views/list.ts` のキャッチコピーを変えてコミット & push してみましょう。
+`web/src/pages/ListPage.tsx` のキャッチコピーを変えてコミット & push してみましょう。
 
 ```bash
 git add . && git commit -m "キャッチコピーを変更" && git push
