@@ -11,6 +11,7 @@ import { useIsAdmin } from "../session.ts";
 export function DetailPage({ id }: { id: string }) {
   const [character, setCharacter] = useState<CharacterDetail>();
   const [error, setError] = useState<unknown>();
+  const [commentCount, setCommentCount] = useState(0);
   const isAdmin = useIsAdmin();
   usePageTitle(character?.name);
 
@@ -18,7 +19,9 @@ export function DetailPage({ id }: { id: string }) {
     let active = true;
     api.getCharacter(id).then(
       (c) => {
-        if (active) setCharacter(c);
+        if (!active) return;
+        setCharacter(c);
+        setCommentCount(c.commentCount);
       },
       (err: unknown) => {
         if (active) setError(err);
@@ -57,7 +60,12 @@ export function DetailPage({ id }: { id: string }) {
           {isAdmin && <AdminActions character={character} />}
         </div>
       </article>
-      <CommentSection characterId={id} initialCount={character.commentCount} />
+      <section className="comment-section">
+        <h2>
+          コメント <span>{commentCount}</span>
+        </h2>
+        <CommentSection characterId={id} onCountChange={(diff) => setCommentCount((n) => n + diff)} />
+      </section>
     </>
   );
 }

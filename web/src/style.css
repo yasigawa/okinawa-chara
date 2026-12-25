@@ -95,7 +95,17 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--s
 .card h2 { font-size: 1.15rem; margin: 0 0 .4rem; }
 .card h2 a { color: var(--ink); text-decoration: none; }
 .area { margin: 0; font-size: .8rem; font-weight: 700; color: var(--kawara); letter-spacing: .05em; }
-.stats { display: flex; gap: 1rem; margin: .6rem 0 0; color: var(--muted); font-size: .9rem; }
+.card-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .7rem; }
+.comment-toggle {
+  font: inherit; font-size: .9rem; font-weight: 700; cursor: pointer; padding: .2rem .8rem;
+  border-radius: 999px; border: 2px solid var(--line); background: #fff; color: var(--muted);
+}
+.comment-toggle[aria-expanded="true"] { border-color: var(--sea); color: var(--sea); }
+.card-comments { margin-top: .9rem; padding-top: .9rem; border-top: 1px solid var(--line); }
+.card-comments .comments { max-height: 320px; overflow-y: auto; margin-bottom: 1rem; }
+.card-comments .comment { padding: .5rem .75rem; background: var(--sand); }
+/* コメントを開いたカードだけが伸びるようにする（同じ段のカードまで縦に伸びるのを防ぐ） */
+.grid:has(.card-comments) { align-items: start; }
 
 .placeholder {
   display: grid; place-items: center; font-size: 4rem; font-weight: 900; color: #fff;
@@ -130,6 +140,7 @@ a.tag:hover { background: var(--sea); color: #fff; }
   padding: .55rem 1.3rem; border-radius: 999px; border: 2px solid var(--kawara);
   background: #fff; color: var(--kawara);
 }
+.like.compact { padding: .2rem .8rem; font-size: .9rem; }
 .admin-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 1rem; }
 .like.liked { background: var(--kawara); color: #fff; }
 
@@ -138,7 +149,8 @@ a.tag:hover { background: var(--sea); color: #fff; }
 .comment { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: .75rem 1rem; }
 .comment-meta .link { margin-left: .75rem; }
 .comment-meta { margin: 0; font-size: .82rem; color: var(--muted); }
-.comment-body { margin: .25rem 0 0; white-space: pre-wrap; }
+.more-comments { margin-bottom: 1.5rem; }
+.comment-body { margin: .25rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .comment-form { display: grid; gap: .6rem; max-width: 640px; }
 .comment-form .button { justify-self: start; }
 

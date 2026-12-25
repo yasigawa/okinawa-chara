@@ -1,4 +1,4 @@
-import type { Character, CharacterDetail, Comment } from "@chara/shared";
+import type { CharacterDetail, Comment } from "@chara/shared";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -20,7 +20,7 @@ const chura: CharacterDetail = {
   createdAt: "2026-01-01T00:00:00.000Z",
   likedByMe: false,
 };
-const gani: Character = { ...chura, id: "22222222-2222-2222-2222-222222222222", name: "ガニ爺", tags: ["森"] };
+const gani: CharacterDetail = { ...chura, id: "22222222-2222-2222-2222-222222222222", name: "ガニ爺", tags: ["森"] };
 const comment: Comment = {
   id: "44444444-4444-4444-4444-444444444444",
   characterId: chura.id,
@@ -73,6 +73,34 @@ describe("一覧", () => {
     expect(screen.queryByRole("button", { name: "もっと見る" })).toBeNull();
   });
 
+  it("カードのいいねを押すと増える。押したことのあるキャラは最初から塗られている", async () => {
+    vi.mocked(api.listCharacters).mockResolvedValue({ items: [chura, { ...gani, likedByMe: true }] });
+    const like = vi.spyOn(api, "like").mockResolvedValue({ liked: true, likeCount: 2 });
+    open("#/");
+    expect(await screen.findByRole("button", { name: "いいね 1", pressed: true })).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "いいね 1", pressed: false }));
+    expect(await screen.findByRole("button", { name: "いいね 2", pressed: true })).toBeTruthy();
+    expect(like).toHaveBeenCalledWith(chura.id);
+    expect(location.hash).toBe("#/"); // 詳細画面には移らない
+  });
+
+  it("カードの中でコメントを読んで書ける。開くまでは読み込まない", async () => {
+    vi.mocked(api.listCharacters).mockResolvedValue({ items: [{ ...chura, commentCount: 1 }] });
+    vi.mocked(api.listComments).mockResolvedValue({ items: [comment] });
+    vi.spyOn(api, "addComment").mockResolvedValue({ ...comment, id: "c2", body: "だいすき" });
+    open("#/");
+    const toggle = await screen.findByRole("button", { name: "コメント 1" });
+    expect(api.listComments).not.toHaveBeenCalled();
+    await userEvent.click(toggle);
+    expect(await screen.findByText(comment.body)).toBeTruthy();
+
+    await userEvent.type(screen.getByPlaceholderText("このキャラへのひとこと"), "だいすき");
+    await userEvent.click(screen.getByRole("button", { name: "コメントする" }));
+    expect(await screen.findByText("だいすき")).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "コメント 2" })); // もう一度押すと閉じる
+    expect(screen.queryByText("だいすき")).toBeNull();
+  });
+
   it("タグで検索すると、そのタグの一覧に移る", async () => {
     open("#/");
     await userEvent.type(screen.getByRole("searchbox"), "#海");
@@ -95,9 +123,9 @@ describe("詳細", () => {
     vi.spyOn(api, "unlike").mockResolvedValue({ liked: false, likeCount: 1 });
     open(`#/c/${chura.id}`);
 
-    await userEvent.click(await screen.findByRole("button", { name: "♡ いいね 1" }));
-    await userEvent.click(await screen.findByRole("button", { name: "♥ いいね 2" }));
-    expect(await screen.findByRole("button", { name: "♡ いいね 1" })).toBeTruthy();
+    await userEvent.click(await screen.findByRole("button", { name: "いいね 1", pressed: false }));
+    await userEvent.click(await screen.findByRole("button", { name: "いいね 2", pressed: true }));
+    expect(await screen.findByRole("button", { name: "いいね 1", pressed: false })).toBeTruthy();
     expect(document.title).toBe("ちゅらまる | ちゅらキャラ図鑑");
   });
 
@@ -118,6 +146,23 @@ describe("詳細", () => {
     expect(body.value).toBe("");
   });
 
+  it("続きのコメントを読み込める。先に自分が書いた分は重複せず、最後に並ぶ", async () => {
+    const at = (n: number): Comment => ({ ...comment, id: `c${n}`, body: `${n}番目`, createdAt: `2026-01-0${n}T00:00:00.000Z` });
+    vi.mocked(api.listComments)
+      .mockResolvedValueOnce({ items: [at(1)], nextCursor: "next" })
+      .mockResolvedValueOnce({ items: [at(2), at(3)] });
+    vi.spyOn(api, "addComment").mockResolvedValue(at(3));
+    open(`#/c/${chura.id}`);
+    await userEvent.type(await screen.findByPlaceholderText("このキャラへのひとこと"), "3番目");
+    await userEvent.click(screen.getByRole("button", { name: "コメントする" }));
+    await userEvent.click(await screen.findByRole("button", { name: "続きのコメントを見る" }));
+
+    await screen.findByText("2番目");
+    expect([...document.querySelectorAll(".comment-body")].map((e) => e.textContent)).toEqual(["1番目", "2番目", "3番目"]);
+    expect(api.listComments).toHaveBeenLastCalledWith(chura.id, "next");
+    expect(screen.queryByRole("button", { name: "続きのコメントを見る" })).toBeNull();
+  });
+
   it("別のキャラに移ると、前のキャラの内容は残らない", async () => {
     open(`#/c/${chura.id}`);
     await screen.findByRole("heading", { name: "ちゅらまる" });
@@ -127,7 +172,7 @@ describe("詳細", () => {
     });
     expect(await screen.findByRole("heading", { name: "ガニ爺" })).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "ちゅらまる" })).toBeNull();
-    expect(screen.getByRole("button", { name: "♥ いいね 1" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "いいね 1", pressed: true })).toBeTruthy();
   });
 });
 
